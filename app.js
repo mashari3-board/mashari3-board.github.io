@@ -1,4 +1,4 @@
-/* مشاريعي: لوحة متابعة المشاريع
+/* مشاريعي: لوحة متابعة المشاريع والعادات
    البيانات في Firebase Firestore، والدخول برمز (Firebase Authentication).
    بدون إعدادات Firebase تعمل في «وضع التجربة» وتحفظ في المتصفح. */
 (() => {
@@ -16,31 +16,38 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const now = () => new Date().toISOString();
 const pad = n => String(n).padStart(2, '0');
 const dayStr = t => { const d = t ? new Date(t) : new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-const fmt = d => { if(!d) return ''; const x = /^\d{4}-\d\d-\d\d$/.test(d) ? new Date(d + 'T12:00:00') : new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('ar-MA', {year:'numeric', month:'long', day:'numeric'}); };
-const fmtShort = d => { const x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('ar-MA', {day:'numeric', month:'long'}); };
+const dateOf = s => new Date(s + 'T12:00:00');
+const fmt = d => { if(!d) return ''; const x = /^\d{4}-\d\d-\d\d$/.test(d) ? dateOf(d) : new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('ar-MA', {year:'numeric', month:'long', day:'numeric'}); };
+const fmtShort = d => { const x = /^\d{4}-\d\d-\d\d$/.test(d) ? dateOf(d) : new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('ar-MA', {day:'numeric', month:'long'}); };
 const daysSince = d => Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 864e5));
 const daysTxt = n => n === 1 ? 'يوم' : n === 2 ? 'يومين' : n <= 10 ? `${n} أيام` : `${n} يوماً`;
 const ago = d => { const n = daysSince(d); return n === 0 ? 'اليوم' : n === 1 ? 'أمس' : 'منذ ' + daysTxt(n); };
 const weeksTxt = w => w === 1 ? 'أسبوع' : w === 2 ? 'أسبوعان' : w <= 10 ? `${w} أسابيع` : `${w} أسبوعاً`;
+const addDays = (s, n) => { const d = dateOf(s); d.setDate(d.getDate() + n); return dayStr(d); };
 
 /* ================= النموذج ================= */
 const STATUS = {
-  idea:    {label:'فكرة',              c:'var(--s-idea)'},
-  active:  {label:'في البناء',         c:'var(--s-active)'},
-  running: {label:'متابعة وتطوير',     c:'var(--s-running)'},
-  done:    {label:'منجز',              c:'var(--s-done)'}
+  idea:    {label:'فكرة',          c:'var(--s-idea)'},
+  active:  {label:'مرحلة البناء',  c:'var(--s-active)'},
+  running: {label:'متابعة وتطوير', c:'var(--s-running)'},
+  done:    {label:'منجز',          c:'var(--s-done)'}
 };
 const WORK = ['active', 'running', 'done'];
-const CRIT = {
-  impact: {label:'العائد إذا نجح',       w:35, opts:{5:'دخل شهري مستمر أو تحوّل كبير', 4:'دخل مباشر أو زبناء', 3:'مهارة مطلوبة أو ملف أعمال', 2:'فائدة شخصية', 1:'تجربة فقط'}},
-  speed:  {label:'أول نتيجة بعد',        w:30, opts:{5:'أقل من أسبوعين', 4:'2 إلى 4 أسابيع', 3:'1 إلى 3 أشهر', 2:'3 إلى 6 أشهر', 1:'أكثر من 6 أشهر'}},
-  effort: {label:'حجم العمل',            w:20, opts:{5:'أقل من 20 ساعة', 4:'20 إلى 50 ساعة', 3:'50 إلى 150 ساعة', 2:'150 إلى 300 ساعة', 1:'أكثر من 300 ساعة'}},
-  cost:   {label:'التكلفة',              w:15, opts:{5:'بدون تكلفة', 4:'أقل من 1000 درهم', 3:'1000 إلى 5000 درهم', 2:'5000 إلى 20000 درهم', 1:'أكثر من 20000 درهم'}}
+const KIND = {
+  earn:  {label:'ربحي', long:'دين ودنيا', c:'var(--k-earn)'},
+  dawah: {label:'دعوي', long:'دعوة خالصة لله', c:'var(--k-dawah)'}
 };
+const CRIT = {
+  impact: {label:'العائد إذا نجح', w:35, opts:{5:'دخل شهري مستمر أو تحوّل كبير', 4:'دخل مباشر أو زبناء', 3:'مهارة مطلوبة أو ملف أعمال', 2:'فائدة شخصية', 1:'تجربة فقط'}},
+  speed:  {label:'أول نتيجة بعد',  w:30, opts:{5:'أقل من أسبوعين', 4:'2 إلى 4 أسابيع', 3:'1 إلى 3 أشهر', 2:'3 إلى 6 أشهر', 1:'أكثر من 6 أشهر'}},
+  effort: {label:'حجم العمل',      w:20, opts:{5:'أقل من 20 ساعة', 4:'20 إلى 50 ساعة', 3:'50 إلى 150 ساعة', 2:'150 إلى 300 ساعة', 1:'أكثر من 300 ساعة'}},
+  cost:   {label:'التكلفة',        w:15, opts:{5:'بدون تكلفة', 4:'أقل من 1000 درهم', 3:'1000 إلى 5000 درهم', 2:'5000 إلى 20000 درهم', 1:'أكثر من 20000 درهم'}}
+};
+const DAWAH_IMPACT = {label:'الأثر والنفع', w:35, opts:{5:'نفع واسع ومستمر (صدقة جارية)', 4:'نفع كبير لعدد كبير من الناس', 3:'نفع واضح لفئة محددة', 2:'نفع لأفراد قليلين', 1:'تجربة فقط'}};
+const critFor = p => p.kind === 'dawah' ? {...CRIT, impact:DAWAH_IMPACT} : CRIT;
 const HOURS = {5:15, 4:35, 3:100, 2:225, 1:400};
 const FREQ = {day:'يومياً', week:'في الأسبوع', month:'في الشهر'};
 const PERIOD_NOW = {day:'اليوم', week:'هذا الأسبوع', month:'هذا الشهر'};
-const FREQ_ORDER = {day:0, week:1, month:2};
 const RF_OPTS = [['week:1','مرة في الأسبوع'],['week:2','مرتين في الأسبوع'],['week:3','3 مرات في الأسبوع'],['week:5','5 مرات في الأسبوع'],['day:1','كل يوم'],['month:1','مرة في الشهر'],['month:2','مرتين في الشهر']];
 const freqLabel = r => r.freq === 'day' ? (r.times > 1 ? `${r.times} مرات يومياً` : 'كل يوم') : r.times === 1 ? `مرة ${FREQ[r.freq]}` : r.times === 2 ? `مرتين ${FREQ[r.freq]}` : `${r.times} مرات ${FREQ[r.freq]}`;
 const DEF_META = {maxActive:2, owner:'', mentor:'', hoursPerWeek:10};
@@ -59,54 +66,69 @@ function norm(p){
   if(!STATUS[status]) status = 'idea';
   return {
     id:String(p.id || uid()), name:String(p.name || 'بدون اسم'), idea:String(p.idea || ''), doneDef:String(p.doneDef || ''),
+    kind:p.kind === 'dawah' ? 'dawah' : 'earn',
     deadline:/^\d{4}-\d\d-\d\d$/.test(p.deadline || '') ? p.deadline : '',
     impact:c5(p.impact), speed:c5(p.speed ?? 3), effort:c5(p.effort ?? 3), cost:c5(p.cost ?? 4),
-    status, focus:status === 'active' && !!p.focus, tasks, routines,
+    status, tasks, routines,
     upkeepHours:Math.max(0, Math.min(40, +p.upkeepHours || 0)),
     createdAt:p.createdAt || now(), updatedAt:p.updatedAt || p.createdAt || now(),
     startedAt:p.startedAt || null, runningSince:p.runningSince || null, doneAt:p.doneAt || null
   };
 }
+const normHabit = h => ({id:String(h.id || uid()), name:String(h.name || 'عادة'), createdAt:h.createdAt || now(),
+  log:Object.fromEntries(Object.entries(h.log && typeof h.log === 'object' ? h.log : {}).filter(([k, v]) => /^\d{4}-\d\d-\d\d$/.test(k) && v))});
+const normDay = d => ({id:String(d.id || d.date), date:String(d.date || d.id),
+  items:(Array.isArray(d.items) ? d.items : []).filter(i => i && (i.text || i.tid || i.rid)).map(i => ({id:String(i.id || uid()), text:String(i.text || ''),
+    done:!!i.done, doneAt:i.doneAt || null, pid:i.pid || null, tid:i.tid || null, rid:i.rid || null, logAt:i.logAt || null}))});
+
 function periodStart(freq){ const d = new Date(); d.setHours(0, 0, 0, 0); if(freq === 'week') d.setDate(d.getDate() - (d.getDay() + 6) % 7); if(freq === 'month') d.setDate(1); return d.getTime(); }
 const countNow = r => r.log.filter(x => new Date(x).getTime() >= periodStart(r.freq)).length;
 const adherence = p => p.routines.length ? Math.round(p.routines.reduce((s, r) => s + Math.min(countNow(r), r.times) / r.times, 0) / p.routines.length * 100) : 0;
 const progress = p => p.tasks.length ? Math.round(p.tasks.filter(t => t.done).length / p.tasks.length * 100) : 0;
-const score = p => Math.round(Object.entries(CRIT).reduce((s, [k, c]) => s + c.w * ((+p[k] || 3) - 1) / 4, 0));
+const score = p => Math.round(Object.entries(critFor(p)).reduce((s, [k, c]) => s + c.w * ((+p[k] || 3) - 1) / 4, 0));
 const lastFollow = p => p.routines.flatMap(r => r.log).sort().pop();
 const weekAgo = () => Date.now() - 7 * 864e5;
 const doneThisWeek = p => p.tasks.filter(t => t.done && t.doneAt && new Date(t.doneAt) >= weekAgo()).length;
 
 /* ================= الحالة ================= */
-let S = {projects:[], meta:{...DEF_META}};
-let role = null, openId = null, loaded = false, drawerStale = false;
-let view = (() => { try{ return localStorage.getItem('mashari3-view') || 'today'; }catch(e){ return 'today'; } })();
+let S = {projects:[], habits:[], days:{}, meta:{...DEF_META}};
+let role = null, openId = null, loaded = false, drawerStale = false, habitWeek = 0;
+const ls = (k, d) => { try{ return localStorage.getItem(k) || d; }catch(e){ return d; } };
+const lsSet = (k, v) => { try{ localStorage.setItem(k, v); }catch(e){} };
+let view = ls('mashari3-view', 'today'), ideaTab = ls('mashari3-ideatab', 'earn');
 const isOwner = () => role === 'owner';
 const byId = id => S.projects.find(p => p.id === id);
 const upkeep = () => S.projects.filter(p => p.status === 'running').reduce((s, p) => s + p.upkeepHours, 0);
 const freeHours = () => Math.max(1, (S.meta.hoursPerWeek || 10) - upkeep());
 const estText = p => { const h = HOURS[p.effort]; return `~${h} ساعة ≈ ${weeksTxt(Math.max(1, Math.ceil(h / freeHours())))}`; };
-function list(st){
-  const a = S.projects.filter(p => p.status === st);
+function list(st, kind){
+  const a = S.projects.filter(p => p.status === st && (!kind || p.kind === kind));
   if(st === 'idea') return a.sort((x, y) => score(y) - score(x));
-  if(st === 'active') return a.sort((x, y) => (y.focus - x.focus) || (y.updatedAt || '').localeCompare(x.updatedAt || ''));
+  if(st === 'active') return a.sort((x, y) => (y.updatedAt || '').localeCompare(x.updatedAt || ''));
   if(st === 'running') return a.sort((x, y) => adherence(x) - adherence(y));
   return a.sort((x, y) => (y.doneAt || '').localeCompare(x.doneAt || ''));
 }
+const kindChip = p => `<span class="chip kind" style="--c:${KIND[p.kind].c}">${KIND[p.kind].label}</span>`;
 
 /* ================= التخزين ================= */
 function makeLocalStore(){
   const KEY = 'mashari3-demo';
-  const seed = () => ({projects:Array.isArray(CFG.demoSeed) ? CFG.demoSeed : [], meta:{}});
-  const read = () => { try{ return JSON.parse(localStorage.getItem(KEY) || 'null') || seed(); }catch(e){ return seed(); } };
+  const blank = () => ({projects:Array.isArray(CFG.demoSeed) ? CFG.demoSeed : [], habits:[], days:[], meta:{}});
+  const read = () => { try{ return {...blank(), ...(JSON.parse(localStorage.getItem(KEY) || 'null') || {})}; }catch(e){ return blank(); } };
   const write = d => { try{ localStorage.setItem(KEY, JSON.stringify(d)); }catch(e){} };
   let authCb = null;
   return {
-    onAuth(cb){ authCb = cb; let r = null; try{ r = sessionStorage.getItem('mashari3-demo-role'); }catch(e){} cb(r); },
+    onAuth(cb){ authCb = cb; let r = null; try{ r = sessionStorage.getItem('mashari3-demo-role'); }catch(e){} Promise.resolve().then(() => cb(r)); },
     async login(r){ try{ sessionStorage.setItem('mashari3-demo-role', r); }catch(e){} authCb(r); },
     async logout(){ try{ sessionStorage.removeItem('mashari3-demo-role'); }catch(e){} authCb(null); },
-    subscribe(onP, onM, onErr, mentor){ const d = read(); let ps = d.projects || []; if(mentor) ps = ps.filter(p => WORK.includes(p.status)); onP(ps); onM(d.meta || {}); return () => {}; },
-    async saveProject(p){ const d = read(); d.projects = (d.projects || []).filter(x => x.id !== p.id); d.projects.push(p); write(d); },
-    async deleteProject(id){ const d = read(); d.projects = (d.projects || []).filter(x => x.id !== id); write(d); },
+    subscribe(h, mentor){
+      const d = read();
+      h.projects(mentor ? d.projects.filter(p => WORK.includes(p.status)) : d.projects); h.meta(d.meta || {});
+      if(!mentor){ h.habits(d.habits || []); h.days((d.days || []).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 7)); }
+      return () => {};
+    },
+    async save(col, doc){ const d = read(); d[col] = (d[col] || []).filter(x => x.id !== doc.id); d[col].push(doc); write(d); },
+    async remove(col, id){ const d = read(); d[col] = (d[col] || []).filter(x => x.id !== id); write(d); },
     async saveMeta(m){ const d = read(); d.meta = m; write(d); }
   };
 }
@@ -115,38 +137,46 @@ function makeFireStore(){
   const auth = firebase.auth(), db = firebase.firestore();
   const ownerE = String(CFG.ownerEmail || '').toLowerCase(), mentorE = String(CFG.mentorEmail || '').toLowerCase();
   const roleOf = u => !u ? null : (u.email || '').toLowerCase() === ownerE ? 'owner' : (u.email || '').toLowerCase() === mentorE ? 'mentor' : 'unknown';
+  const docs = s => s.docs.map(d => ({...d.data(), id:d.id}));
   return {
     onAuth(cb){ auth.onAuthStateChanged(u => cb(roleOf(u))); },
     login(r, code){ return auth.signInWithEmailAndPassword(r === 'owner' ? CFG.ownerEmail : CFG.mentorEmail, code); },
     logout(){ return auth.signOut(); },
-    subscribe(onP, onM, onErr, mentor){
-      // المنتور لا يقرأ الأفكار أصلاً (قواعد الأمان تمنعه)، لذلك نطلب له المشاريع فقط
+    subscribe(h, mentor){
+      // المنتور لا يقرأ إلا المشاريع الجارية (قواعد الأمان تمنعه من الأفكار والعادات واليوم)
+      const subs = [];
       const q = mentor ? db.collection('projects').where('status', 'in', WORK) : db.collection('projects');
-      const a = q.onSnapshot(s => onP(s.docs.map(d => ({...d.data(), id:d.id}))), onErr);
-      const b = db.doc('meta/settings').onSnapshot(s => onM(s.exists ? s.data() : {}), onErr);
-      return () => { a(); b(); };
+      subs.push(q.onSnapshot(s => h.projects(docs(s)), h.error));
+      subs.push(db.doc('meta/settings').onSnapshot(s => h.meta(s.exists ? s.data() : {}), h.error));
+      if(!mentor){
+        subs.push(db.collection('habits').onSnapshot(s => h.habits(docs(s)), h.error));
+        subs.push(db.collection('days').orderBy('date', 'desc').limit(7).onSnapshot(s => h.days(docs(s)), h.error));
+      }
+      return () => subs.forEach(u => u());
     },
-    saveProject(p){ return db.collection('projects').doc(p.id).set(p); },
-    deleteProject(id){ return db.collection('projects').doc(id).delete(); },
+    save(col, doc){ return db.collection(col).doc(doc.id).set(doc); },
+    remove(col, id){ return db.collection(col).doc(id).delete(); },
     saveMeta(m){ return db.doc('meta/settings').set(m); }
   };
 }
 const store = DEMO ? makeLocalStore() : makeFireStore();
-const failSave = e => toast(e && e.code === 'permission-denied' ? 'ليست لديك صلاحية التعديل' : 'تعذّر الحفظ. تحقق من الاتصال.');
+const failSave = e => toast(e && e.code === 'permission-denied' ? 'ليست لديك صلاحية الحفظ هنا' : 'تعذّر الحفظ. تحقق من الاتصال.');
 const plain = o => JSON.parse(JSON.stringify(o));
 function persist(p, activity = true){
   if(!isOwner()) return;
   if(activity) p.updatedAt = now();
-  store.saveProject(plain(p)).catch(failSave);
+  store.save('projects', plain(p)).catch(failSave);
   render();
 }
 function removeProject(p){
   if(!isOwner()) return;
   S.projects = S.projects.filter(x => x !== p);
-  store.deleteProject(p.id).catch(failSave);
+  store.remove('projects', p.id).catch(failSave);
   if(openId === p.id) closeDrawer();
   render();
 }
+function saveHabit(h){ if(!isOwner()) return; store.save('habits', plain(h)).catch(failSave); render(); }
+function saveDay(d){ if(!isOwner()) return; S.days[d.id] = d; store.save('days', plain(d)).catch(failSave); render(); }
 function persistMeta(){ if(!isOwner()) return; store.saveMeta(plain(S.meta)).catch(failSave); render(); }
 
 /* ================= الدخول ================= */
@@ -158,14 +188,15 @@ store.onAuth(r => {
   if(!r){ showLogin(); return; }
   if(r === 'unknown'){ store.logout(); showLogin('هذا الحساب غير معرّف في config.js'); return; }
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
-  const allowed = isOwner() ? ['today', 'projects', 'ideas'] : ['overview'];
+  const allowed = isOwner() ? ['today', 'projects', 'ideas', 'habits'] : ['overview'];
   if(!allowed.includes(view)) view = allowed[0];
-  unsub = store.subscribe(
-    ps => { S.projects = ps.map(norm); loaded = true; render(); },
-    m => { S.meta = {...DEF_META, ...m}; render(); },
-    err => { toast('تعذّر الوصول إلى البيانات' + (err && err.code === 'permission-denied' ? ': لا صلاحية' : '')); },
-    !isOwner()
-  );
+  unsub = store.subscribe({
+    projects: ps => { S.projects = ps.map(norm); loaded = true; render(); },
+    meta: m => { S.meta = {...DEF_META, ...m}; render(); },
+    habits: hs => { S.habits = hs.map(normHabit).sort((a, b) => a.createdAt.localeCompare(b.createdAt)); render(); },
+    days: ds => { const t = S.days[dayStr()]; S.days = {}; ds.map(normDay).forEach(d => S.days[d.id] = d); if(t && !S.days[t.id]) S.days[t.id] = t; render(); },
+    error: err => toast('تعذّر الوصول إلى البيانات' + (err && err.code === 'permission-denied' ? ': لا صلاحية' : ''))
+  }, !isOwner());
   render();
 });
 function showLogin(msg){
@@ -189,12 +220,11 @@ $('#loginForm').addEventListener('submit', async e => {
 /* ================= العرض العام ================= */
 let toastT;
 function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 4200); }
-function setHead(title, sub, tools = ''){ $('#vTitle').textContent = title; $('#vSub').textContent = sub || ''; $('#vTools').innerHTML = tools; }
+function setHead(title, sub){ $('#vTitle').textContent = title; $('#vSub').textContent = sub || ''; $('#vTools').innerHTML = ''; }
 
 function render(){
   if(!role || role === 'unknown') return;
   document.body.classList.toggle('is-mentor', !isOwner());
-  document.body.classList.toggle('is-owner', isOwner());
   $('#mentorBar').classList.toggle('hidden', isOwner());
   $('#demoBar').classList.toggle('hidden', !DEMO || !isOwner());
   if(CFG.demoText) $('#demoBar').textContent = CFG.demoText;
@@ -203,95 +233,90 @@ function render(){
   $('#who').innerHTML = `<b>${esc(name)}</b><small>${isOwner() ? 'صاحب اللوحة' : 'منتور · قراءة فقط'}${DEMO ? ' · تجربة' : ''}</small>`;
   $$('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === view));
   if(isOwner()){
-    const alerts = dueItems().length + attention().length;
-    const cb = $('#cntToday'); cb.textContent = alerts; cb.classList.toggle('hidden', !alerts);
+    const left = todayItems().filter(x => !x.done).length;
+    const cb = $('#cntToday'); cb.textContent = left; cb.classList.toggle('hidden', !left);
     $('#cntIdeas').textContent = list('idea').length || '';
   }
   const ae = document.activeElement, keep = ae && ae.dataset && ae.dataset.keep && $('#view').contains(ae) ? {k:ae.dataset.keep, v:ae.value} : null;
   if(!loaded){ setHead('', ''); $('#view').innerHTML = '<p class="muted">جارٍ التحميل…</p>'; }
-  else ({today:renderToday, projects:renderProjects, ideas:renderIdeas, overview:renderOverview}[view] || renderToday)();
+  else ({today:renderToday, projects:renderProjects, ideas:renderIdeas, habits:renderHabits, overview:renderOverview}[view] || renderToday)();
   if(keep){ const i = $(`[data-keep="${keep.k}"]`); if(i){ i.value = keep.v; i.focus(); } }
   if(openId) renderDrawer();
 }
 const bar = (pct, c) => `<div class="bar"${c ? ` style="--c:${c}"` : ''}><i style="width:${pct}%"></i></div>`;
 
-/* ================= اليوم (لصاحب اللوحة فقط) ================= */
-function dueItems(){
-  return list('running').flatMap(p => p.routines.filter(r => countNow(r) < r.times).map(r => ({p, r})))
-    .sort((a, b) => FREQ_ORDER[a.r.freq] - FREQ_ORDER[b.r.freq]);
+/* ================= اليوم: قائمة يملؤها صاحب اللوحة بنفسه ================= */
+const getDay = k => S.days[k] || {id:k, date:k, items:[]};
+// كل عنصر في اليوم إما مهمة حرة، أو مرتبط بمهمة مشروع، أو بمهمة متابعة متكررة
+function resolveItem(it){
+  const p = it.pid ? byId(it.pid) : null;
+  if(p && it.tid){ const t = p.tasks.find(x => x.id === it.tid); if(t) return {...it, text:t.text, done:t.done, p}; }
+  if(p && it.rid){ const r = p.routines.find(x => x.id === it.rid); if(r) return {...it, text:r.text, p, r}; }
+  return {...it, p:null, lost:!!(it.tid || it.rid)};
 }
-function attention(){
-  const out = [];
-  S.projects.forEach(p => {
-    if(p.status === 'active'){
-      const d = daysSince(p.updatedAt);
-      if(d >= 7) out.push({p, t:`لا نشاط منذ ${daysTxt(d)}`});
-      if(!p.tasks.length) out.push({p, t:'بدون مهام: قسّمه إلى خطوات صغيرة'});
-      else if(p.tasks.every(t => t.done)) out.push({p, t:'كل المهام منجزة: هل حان وقت المتابعة؟'});
-    }
-    if(p.status === 'running'){
-      const last = lastFollow(p);
-      if(!p.routines.length) out.push({p, t:'بدون مهام متابعة متكررة'});
-      else if(!last || daysSince(last) >= 7) out.push({p, t:'لا متابعة منذ أسبوع أو أكثر'});
-    }
-    if(p.deadline && WORK.slice(0, 2).includes(p.status) && new Date(p.deadline + 'T23:59:59') < new Date()) out.push({p, t:`تجاوز الموعد (${fmt(p.deadline)})`, red:true});
-  });
-  if(list('active').length > S.meta.maxActive) out.push({p:null, t:`${list('active').length} مشاريع في البناء والحد ${S.meta.maxActive}`, red:true});
-  if(upkeep() >= S.meta.hoursPerWeek) out.push({p:null, t:'ساعات المتابعة تأخذ كل وقتك الأسبوعي', red:true});
-  return out;
+const todayItems = k => getDay(k || dayStr()).items.map(resolveItem);
+function carryCandidate(){
+  const today = dayStr();
+  const prev = Object.values(S.days).filter(d => d.date < today).sort((a, b) => b.date.localeCompare(a.date))[0];
+  if(!prev) return null;
+  const left = prev.items.map(resolveItem).filter(x => !x.done && !(x.r));
+  const already = new Set(getDay(today).items.map(i => i.tid || i.text));
+  const todo = left.filter(x => !already.has(x.tid || x.text));
+  return todo.length ? {date:prev.date, items:todo} : null;
 }
-const counterBtn = (p, r) => { const c = countNow(r), full = c >= r.times;
-  return `<button class="counter ${full ? 'ok' : ''}" data-act="rlog" data-id="${esc(p.id)}" data-r="${esc(r.id)}" ${isOwner() ? '' : 'disabled'} aria-label="${esc(r.text)}: ${Math.min(c, r.times)} من ${r.times}" title="${full ? 'مكتمل. اضغط للتراجع' : 'سجّل مرة'}">${full ? '✓ ' : isOwner() ? '+ ' : ''}${Math.min(c, r.times)}/${r.times}</button>`; };
-const emptyWork = () => `<div class="empty-state"><h2>لا يوجد مشروع تعمل عليه</h2><p>اختر فكرة من صفحة «الأفكار» وابدأ العمل عليها.</p><button class="btn primary" data-view="ideas">افتح الأفكار</button></div>`;
-
 function renderToday(){
   setHead('اليوم', new Date().toLocaleDateString('ar-MA', {weekday:'long', day:'numeric', month:'long'}));
-  const act = list('active'), running = list('running');
-  if(!act.length && !running.length){ $('#view').innerHTML = S.projects.length ? emptyWork() : firstRun(); return; }
-  const f = act.find(p => p.focus);
-  let focusHTML = '';
-  if(f){
-    const pr = progress(f), open = f.tasks.filter(t => !t.done), nx = open[0];
-    focusHTML = `<section class="panel focus">
-      <div class="focus-head">
-        <div class="focus-txt"><div class="lab">تركيزي الآن</div><button class="focus-name" data-open="${esc(f.id)}">${esc(f.name)}</button></div>
-        <div class="pct">${pr}<small>%</small></div>
-      </div>
-      ${bar(pr)}
-      <div class="sub">${f.tasks.length - open.length} من ${f.tasks.length} مهمة</div>
-      ${nx ? `<label class="next"><input type="checkbox" data-toggle="${esc(f.id)}:${esc(nx.id)}"><span><small>الخطوة التالية</small>${esc(nx.text)}</span></label>
-        ${open.length > 1 ? `<ul class="after">${open.slice(1, 3).map(t => `<li>${esc(t.text)}</li>`).join('')}</ul>` : ''}`
-      : `<p class="next static">${f.tasks.length ? 'كل المهام منجزة. إذا انطلق المشروع، انقله إلى المتابعة.' : 'لا مهام بعد. افتح المشروع وأضف أول خطوة.'}</p>`}
-    </section>`;
-  } else if(act.length){
-    focusHTML = `<section class="panel"><h2>اختر مشروع التركيز</h2><div class="pick">${act.map(p => `<div class="pick-row"><b>${esc(p.name)}</b><button class="btn sm" data-act="focus" data-id="${esc(p.id)}">اجعله تركيزي</button></div>`).join('')}</div></section>`;
-  }
-  const due = dueItems();
-  let dueHTML = '';
-  if(running.length){
-    const groups = {};
-    due.forEach(x => (groups[x.p.id] = groups[x.p.id] || {p:x.p, items:[]}).items.push(x.r));
-    dueHTML = `<section class="panel"><h2>متابعة مستحقة <span class="n">${due.length}</span></h2>${due.length
-      ? Object.values(groups).map(g => `<div class="grp-h">${esc(g.p.name)}</div><ul class="checks">${g.items.map(r => `<li>${counterBtn(g.p, r)}<span>${esc(r.text)} <span class="fq">${PERIOD_NOW[r.freq]}</span></span></li>`).join('')}</ul>`).join('')
-      : `<p class="ok-line">${running.some(p => p.routines.length) ? 'المتابعة مكتملة للفترة الحالية.' : 'أضف مهام متكررة لمشاريع المتابعة.'}</p>`}</section>`;
-  }
-  const att = attention();
-  const others = act.filter(p => !p.focus);
-  $('#view').innerHTML = `<div class="today"><div class="c1">${focusHTML}${dueHTML}</div><div class="c2">
-    ${att.length ? `<section class="panel"><h2>يحتاج انتباهك <span class="n">${att.length}</span></h2><ul class="att">${att.map(a => `<li ${a.p ? `data-open="${esc(a.p.id)}"` : ''}><span class="sev ${a.red ? 'red' : ''}"></span><span>${a.p ? `<b>${esc(a.p.name)}</b> · ` : ''}${esc(a.t)}</span></li>`).join('')}</ul></section>` : ''}
-    ${others.length ? `<section class="panel"><h2>في البناء أيضاً</h2><ul class="mini-list">${others.map(p => `<li data-open="${esc(p.id)}"><span>${esc(p.name)}</span>${bar(progress(p))}<b>${progress(p)}%</b></li>`).join('')}</ul></section>` : ''}
-    <section class="panel"><div class="stats">
-      <div class="stat"><b>${S.projects.flatMap(p => p.tasks).filter(t => t.done && t.doneAt && new Date(t.doneAt) >= weekAgo()).length}</b><span>مهمة في آخر 7 أيام</span></div>
-      <div class="stat ${upkeep() >= S.meta.hoursPerWeek ? 'warn' : ''}"><b>${freeHours()}</b><span>ساعات حرة للبناء أسبوعياً</span></div>
-    </div></section>
-  </div></div>`;
+  const items = todayItems(), done = items.filter(x => x.done).length, carry = carryCandidate();
+  const row = it => `<li class="${it.done ? 'done' : ''}">
+      <input type="checkbox" data-today="${esc(it.id)}" ${it.done ? 'checked' : ''} aria-label="${esc(it.text)}">
+      <span>${esc(it.text)}${it.p ? ` <small class="from" data-open="${esc(it.p.id)}">${esc(it.p.name)}${it.r ? ' · متابعة' : ''}</small>` : ''}${it.lost ? ' <small class="muted">(حُذفت من المشروع)</small>' : ''}</span>
+      <span class="row-act"><button class="icon" data-act="tdel" data-i="${esc(it.id)}" title="أزلها من اليوم" aria-label="أزلها من اليوم">×</button></span></li>`;
+  $('#view').innerHTML = `<div class="day">
+    <form class="qadd-top" data-form="today"><input class="inp" data-keep="tadd" name="t" placeholder="ماذا ستعمل اليوم؟ اكتب مهمة ثم Enter" aria-label="مهمة لليوم"><button class="btn primary">إضافة</button></form>
+    <div class="day-tools"><button class="btn sm" data-act="pick">+ أضف من مشاريعي</button>${items.length ? `<span class="muted">${done} من ${items.length} منجزة</span>` : ''}</div>
+    ${carry ? `<div class="carry"><span>بقيت ${carry.items.length} ${carry.items.length > 2 ? 'مهام' : 'مهمة'} غير منجزة من ${fmtShort(carry.date)}</span><button class="btn sm" data-act="carry">انقلها إلى اليوم</button></div>` : ''}
+    ${items.length ? `${bar(Math.round(done / items.length * 100))}<ul class="checks tasks day-list">${items.filter(x => !x.done).concat(items.filter(x => x.done)).map(row).join('')}</ul>`
+      : `<div class="empty-state slim"><h2>يومك فارغ</h2><p>أنت من يقرّر ما تعمل عليه اليوم: اكتب مهمة، أو اختر مهام من مشاريعك.</p></div>`}
+  </div>`;
 }
-const firstRun = () => `<div class="empty-state"><h2>ابدأ بتسجيل أفكارك</h2><p>كل فكرة تذهب إلى «الأفكار» حتى يأتي دورها، ثم تنقلها إلى «مشاريعي» حين تبدأ العمل عليها.</p><button class="btn primary" data-act="new">+ أضف فكرة</button> <button class="btn" data-act="import">استيراد من ملف</button></div>`;
+function addTodayItem(item){ const d = getDay(dayStr()); d.items = [...d.items, {id:uid(), done:false, doneAt:null, ...item}]; saveDay(d); }
+function toggleToday(id, on){
+  const d = getDay(dayStr()), it = d.items.find(x => x.id === id); if(!it) return;
+  const r = resolveItem(it);
+  if(r.p && it.tid){ const t = r.p.tasks.find(x => x.id === it.tid); t.done = on; t.doneAt = on ? now() : null; persist(r.p); }
+  else if(r.p && r.r){
+    if(on){ const at = now(); r.r.log.push(at); it.logAt = at; }
+    else if(it.logAt){ r.r.log = r.r.log.filter(x => x !== it.logAt); it.logAt = null; }
+    persist(r.p);
+  }
+  it.done = on; it.doneAt = on ? now() : null;
+  saveDay(d);
+}
+function openPicker(){
+  const inToday = new Set(getDay(dayStr()).items.map(i => i.tid || i.rid).filter(Boolean));
+  const groups = [...list('active'), ...list('running')].map(p => {
+    const tasks = p.tasks.filter(t => !t.done && !inToday.has(t.id)).map(t => ({p, t}));
+    const routs = p.status === 'running' ? p.routines.filter(r => countNow(r) < r.times && !inToday.has(r.id)).map(r => ({p, r})) : [];
+    return {p, items:[...tasks, ...routs]};
+  }).filter(g => g.items.length);
+  if(!groups.length){ toast('لا توجد مهام مفتوحة في مشاريعك. أضف مهام من صفحة المشروع.'); return; }
+  let n = 0; const flat = [];
+  openModal(`<h2>أضف إلى اليوم من مشاريعي</h2><div class="picker">${groups.map(g => `<div class="grp-h">${esc(g.p.name)}</div>${g.items.map(x => { flat.push(x); const i = n++;
+    return `<label class="chk"><input type="checkbox" data-i="${i}"><span>${esc(x.t ? x.t.text : x.r.text)}${x.r ? ` <span class="fq">${freqLabel(x.r)}</span>` : ''}</span></label>`; }).join('')}`).join('')}</div>
+    <div class="mb"><button class="btn primary" id="pickAdd">أضف المحدد</button><button class="btn ghost" data-act="close-modal">إلغاء</button></div>`);
+  $('#pickAdd').onclick = () => {
+    const sel = $$('#modalBox input:checked').map(c => flat[+c.dataset.i]);
+    if(!sel.length){ closeModal(); return; }
+    const d = getDay(dayStr());
+    d.items = [...d.items, ...sel.map(x => ({id:uid(), text:x.t ? x.t.text : x.r.text, done:false, doneAt:null, pid:x.p.id, tid:x.t ? x.t.id : null, rid:x.r ? x.r.id : null}))];
+    closeModal(); saveDay(d); toast(`أُضيفت ${sel.length} إلى اليوم`);
+  };
+}
 
-/* ================= بطاقة مشروع (مشاريعي + نظرة المنتور) ================= */
+/* ================= بطاقة مشروع ================= */
 function pcard(p){
   const id = esc(p.id), st = p.status, owner = isOwner();
-  let body = '', chips = '';
+  let body = '', chips = kindChip(p);
   if(st === 'active'){
     const pr = progress(p), nd = p.tasks.filter(t => t.done).length, nx = p.tasks.find(t => !t.done), wk = doneThisWeek(p);
     body = `<div class="pc-prog"><span class="pc-pct">${pr}%</span>${bar(pr)}</div>
@@ -308,40 +333,87 @@ function pcard(p){
     if(p.routines.length && (!l || daysSince(l) >= 7)) chips += '<span class="chip warn">متابعة متأخرة</span>';
   }
   if(p.deadline && st !== 'done'){ const late = new Date(p.deadline + 'T23:59:59') < new Date(); chips += `<span class="chip ${late ? 'red' : ''}">${late ? 'تجاوز الموعد' : 'الموعد ' + fmtShort(p.deadline)}</span>`; }
-  return `<article class="pcard ${p.focus && owner ? 'is-focus' : ''}" data-open="${id}" tabindex="0" role="button" aria-label="افتح ${esc(p.name)}">
-    <div class="pc-top"><h3>${esc(p.name)}</h3>${p.focus && owner ? '<span class="chip focus">تركيز</span>' : ''}</div>
-    ${body}${chips ? `<div class="chips">${chips}</div>` : ''}</article>`;
+  return `<article class="pcard" data-open="${id}" tabindex="0" role="button" aria-label="افتح ${esc(p.name)}">
+    <div class="pc-top"><h3>${esc(p.name)}</h3></div>${body}<div class="chips">${chips}</div></article>`;
 }
 function doneBlock(){
   const d = list('done'); if(!d.length) return '';
   return `<details class="done-sec"><summary><span class="dot" style="--c:var(--s-done)"></span>منجزة <span class="n">${d.length}</span></summary>
-    <ul class="mini-list">${d.map(p => `<li data-open="${esc(p.id)}"><span>${esc(p.name)}</span><span class="muted">${p.doneAt ? fmt(p.doneAt) : ''}</span></li>`).join('')}</ul></details>`;
+    <ul class="mini-list">${d.map(p => `<li data-open="${esc(p.id)}"><span>${esc(p.name)}</span>${kindChip(p)}<span class="muted">${p.doneAt ? fmt(p.doneAt) : ''}</span></li>`).join('')}</ul></details>`;
 }
 const sec = (st, items, extra = '') => `<section class="psec"><h2><span class="dot" style="--c:${STATUS[st].c}"></span>${STATUS[st].label} ${extra}</h2>
-  ${items.length ? `<div class="pgrid">${items.map(pcard).join('')}</div>` : `<div class="col-empty">${st === 'active' ? 'لا شيء في البناء. ابدأ فكرة من صفحة «الأفكار».' : 'لا مشاريع في المتابعة بعد.'}</div>`}</section>`;
+  ${items.length ? `<div class="pgrid">${items.map(pcard).join('')}</div>` : `<div class="col-empty">${st === 'active' ? 'لا شيء في مرحلة البناء. ابدأ فكرة من صفحة «الأفكار».' : 'لا مشاريع في المتابعة بعد.'}</div>`}</section>`;
+const firstRun = () => `<div class="empty-state"><h2>ابدأ بتسجيل أفكارك</h2><p>كل فكرة تذهب إلى «الأفكار» حتى يأتي دورها، ثم تنقلها إلى «مشاريعي» حين تبدأ العمل عليها.</p><button class="btn primary" data-act="new">+ أضف فكرة</button> <button class="btn" data-act="import">استيراد من ملف</button></div>`;
 
 /* ================= مشاريعي ================= */
 function renderProjects(){
   const act = list('active'), run = list('running'), max = S.meta.maxActive;
   setHead('مشاريعي', 'ما تعمل عليه الآن. اضغط على أي مشروع لتفاصيله.');
-  if(!act.length && !run.length && !list('done').length){ $('#view').innerHTML = S.projects.length ? emptyWork() : firstRun(); return; }
+  if(!act.length && !run.length && !list('done').length){ $('#view').innerHTML = S.projects.length ? `<div class="empty-state"><h2>لا يوجد مشروع تعمل عليه</h2><p>اختر فكرة من صفحة «الأفكار» وابدأ العمل عليها.</p><button class="btn primary" data-view="ideas">افتح الأفكار</button></div>` : firstRun(); return; }
   $('#view').innerHTML = sec('active', act, `<span class="lim ${act.length >= max ? 'full' : ''}" title="الحد الأقصى">${act.length}/${max}</span>`)
     + sec('running', run, `<span class="n">${run.length}</span>`) + doneBlock();
 }
 
-/* ================= الأفكار ================= */
+/* ================= الأفكار: ربحية ودعوية ================= */
 function renderIdeas(){
-  const ideas = list('idea'), full = list('active').length >= S.meta.maxActive;
+  const full = list('active').length >= S.meta.maxActive, ideas = list('idea', ideaTab);
   setHead('الأفكار', 'مرتبة حسب الأولوية. لا يراها المنتور.');
-  $('#view').innerHTML = `<form class="qadd-top"><input class="inp" data-keep="qadd" placeholder="فكرة جديدة؟ اكتب اسمها ثم Enter" aria-label="اسم فكرة جديدة"><button class="btn primary">إضافة</button></form>
-    ${full && ideas.length ? `<p class="note-line">في البناء ${list('active').length}/${S.meta.maxActive}: أنهِ مشروعاً أو انقله إلى المتابعة قبل أن تبدأ فكرة جديدة.</p>` : ''}
+  $('#view').innerHTML = `<div class="ktabs" role="tablist">${Object.entries(KIND).map(([k, v]) => `<button role="tab" aria-selected="${ideaTab === k}" class="${ideaTab === k ? 'on' : ''}" data-act="itab" data-k="${k}" style="--c:${v.c}"><span class="dot" style="--c:${v.c}"></span>${k === 'earn' ? 'دين ودنيا' : 'دعوية'} <span class="n">${list('idea', k).length}</span></button>`).join('')}</div>
+    <p class="ktab-note">${ideaTab === 'earn' ? 'مشاريع تُكسبك رزقاً حلالاً وتخدم دينك.' : 'دعوة خالصة لله، بلا ربح مادي. تُرتَّب حسب الأثر والنفع.'}</p>
+    <form class="qadd-top" data-form="idea"><input class="inp" data-keep="qadd" name="t" placeholder="فكرة ${ideaTab === 'earn' ? 'ربحية' : 'دعوية'} جديدة؟ اكتب اسمها ثم Enter" aria-label="اسم فكرة جديدة"><button class="btn primary">إضافة</button></form>
+    ${full && ideas.length ? `<p class="note-line">مرحلة البناء ممتلئة (${list('active').length}/${S.meta.maxActive}): أنهِ مشروعاً أو انقله إلى المتابعة قبل أن تبدأ فكرة جديدة.</p>` : ''}
     ${ideas.length ? `<ol class="ideas">${ideas.map((p, i) => `<li class="idea-row" data-open="${esc(p.id)}" tabindex="0">
       <span class="rank">${i + 1}</span>
       <div class="ir-main"><b>${esc(p.name)}</b>${p.idea ? `<small>${esc(p.idea)}</small>` : ''}</div>
       <span class="chip score" title="نقطة الأولوية">${score(p)}</span>
       <span class="chip hide-m">${estText(p)}</span>
-      <button class="btn sm" data-act="start" data-id="${esc(p.id)}" ${full ? 'disabled title="وصلت للحد الأقصى في البناء"' : ''}>ابدأ العمل عليها</button>
-    </li>`).join('')}</ol>` : '<div class="col-empty">لا أفكار بعد. اكتب أول فكرة في الأعلى.</div>'}`;
+      <button class="btn sm" data-act="start" data-id="${esc(p.id)}" ${full ? 'disabled title="مرحلة البناء ممتلئة"' : ''}>ابدأ العمل عليها</button>
+    </li>`).join('')}</ol>` : `<div class="col-empty">لا أفكار ${ideaTab === 'earn' ? 'ربحية' : 'دعوية'} بعد. اكتب أول فكرة في الأعلى.</div>`}`;
+}
+
+/* ================= العادات ================= */
+function weekDays(off){
+  const d = new Date(); d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() - (d.getDay() + 6) % 7 + off * 7);
+  return [...Array(7)].map((_, i) => { const x = new Date(d); x.setDate(d.getDate() + i); return dayStr(x); });
+}
+function streak(h){
+  let k = dayStr(), n = 0;
+  if(!h.log[k]) k = addDays(k, -1);
+  while(h.log[k]){ n++; k = addDays(k, -1); }
+  return n;
+}
+function pct30(h){
+  const today = dayStr(), start = [addDays(today, -29), dayStr(h.createdAt)].sort().pop();
+  let total = 0, got = 0;
+  for(let k = start; k <= today; k = addDays(k, 1)){ total++; if(h.log[k]) got++; }
+  return total ? Math.round(got / total * 100) : 0;
+}
+function renderHabits(){
+  setHead('العادات', 'علّم كل يوم أنجزت فيه العادة.');
+  const days = weekDays(habitWeek), today = dayStr(), hs = S.habits;
+  const doneToday = hs.filter(h => h.log[today]).length;
+  const range = `${fmtShort(days[0])} - ${fmtShort(days[6])}`;
+  $('#view').innerHTML = `<div class="hab-top">
+      <div class="hab-nav"><button class="btn sm" data-act="hweek" data-d="-1" aria-label="الأسبوع السابق">›</button><b>${habitWeek === 0 ? 'هذا الأسبوع' : range}</b><button class="btn sm" data-act="hweek" data-d="1" ${habitWeek >= 0 ? 'disabled' : ''} aria-label="الأسبوع التالي">‹</button>${habitWeek ? '<button class="btn sm ghost" data-act="hweek" data-d="0">العودة لهذا الأسبوع</button>' : ''}</div>
+      ${hs.length ? `<span class="muted">اليوم: ${doneToday} من ${hs.length}</span>` : ''}
+    </div>
+    ${hs.length ? `<div class="hab-wrap"><table class="hab"><thead><tr><th class="hn">العادة</th>${days.map(d => `<th class="${d === today ? 'tday' : ''}"><small>${dateOf(d).toLocaleDateString('ar-MA', {weekday:'narrow'})}</small>${dateOf(d).getDate()}</th>`).join('')}<th class="hide-m">السلسلة</th><th class="hide-m">آخر 30 يوماً</th></tr></thead>
+      <tbody>${hs.map(h => `<tr><td class="hn"><button class="hname" data-act="hedit" data-id="${esc(h.id)}">${esc(h.name)}</button><small class="hsub show-m">${streak(h) ? 'سلسلة ' + daysTxt(streak(h)) + ' · ' : ''}${pct30(h)}% في 30 يوماً</small></td>
+        ${days.map(d => { const on = !!h.log[d], fut = d > today; return `<td class="${d === today ? 'tday' : ''}"><button class="hc ${on ? 'on' : ''}" data-act="htoggle" data-id="${esc(h.id)}" data-d="${d}" ${fut ? 'disabled' : ''} aria-pressed="${on}" aria-label="${esc(h.name)}: ${fmtShort(d)}">${on ? '✓' : ''}</button></td>`; }).join('')}
+        <td class="num hide-m">${streak(h) ? daysTxt(streak(h)) : '—'}</td><td class="num hide-m">${pct30(h)}%</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty-state slim"><h2>لا عادات بعد</h2><p>أضف عادة تريد بناءها، ثم علّم كل يوم تنجزها فيه.</p></div>'}
+    <form class="qadd-top hadd" data-form="habit"><input class="inp" data-keep="hadd" name="t" placeholder="عادة جديدة: ورد القرآن، رياضة 20 دقيقة، قراءة 10 صفحات…" aria-label="عادة جديدة"><button class="btn">إضافة عادة</button></form>`;
+}
+function openHabitEdit(h){
+  openModal(`<h2>تعديل العادة</h2><form id="hForm"><label class="fld"><span>الاسم</span><input class="inp" name="name" value="${esc(h.name)}" required></label>
+    <p class="muted" style="font-size:13px">بدأت ${fmt(h.createdAt)} · السلسلة الحالية: ${streak(h) ? daysTxt(streak(h)) : '—'} · آخر 30 يوماً: ${pct30(h)}%</p>
+    <div class="mb"><button class="btn primary">حفظ</button><button type="button" class="btn ghost danger" id="hDel">حذف العادة</button><button type="button" class="btn ghost" data-act="close-modal">إلغاء</button></div></form>`);
+  $('#hForm').addEventListener('submit', e => { e.preventDefault(); const v = e.target.name.value.trim(); if(!v) return; h.name = v; closeModal(); saveHabit(h); });
+  $('#hDel').onclick = async () => {
+    if(!(await confirmBox(`حذف العادة «${h.name}» وكل سجلّها؟`, 'حذف', true))) return;
+    S.habits = S.habits.filter(x => x !== h); store.remove('habits', h.id).catch(failSave); render();
+  };
 }
 
 /* ================= نظرة المنتور ================= */
@@ -356,8 +428,8 @@ function renderOverview(){
   const wk = work.flatMap(p => p.tasks).filter(t => t.done && t.doneAt && new Date(t.doneAt) >= weekAgo()).length;
   const last = work.map(p => p.updatedAt).sort().pop();
   $('#view').innerHTML = `<div class="ostats">
-      <div class="stat"><b>${act.length}</b><span>في البناء</span></div>
-      <div class="stat"><b>${run.length}</b><span>في المتابعة</span></div>
+      <div class="stat"><b>${act.length}</b><span>في مرحلة البناء</span></div>
+      <div class="stat"><b>${run.length}</b><span>في المتابعة والتطوير</span></div>
       <div class="stat"><b>${wk}</b><span>مهمة في آخر 7 أيام</span></div>
       <div class="stat"><b>${last ? ago(last) : '—'}</b><span>آخر نشاط</span></div>
     </div>
@@ -377,18 +449,15 @@ function renderDrawer(force){
   const p = byId(openId); if(!p){ closeDrawer(); return; }
   const ae = document.activeElement;
   if(!force && ae && $('#drawer').contains(ae) && ae.matches('input:not([type=checkbox]),textarea,select')){ drawerStale = true; return; }
-  const scroll = $('#drawer').scrollTop, O = isOwner(), st = p.status, id = esc(p.id);
+  const scroll = $('#drawer').scrollTop, O = isOwner(), st = p.status, id = esc(p.id), C = critFor(p);
 
-  // المرحلة
   let stage = '';
   if(O){
     stage = st === 'idea'
       ? `<button class="btn primary" data-act="start" data-id="${id}">ابدأ العمل عليها</button>`
-      : `<div class="stage" role="group" aria-label="المرحلة">${WORK.map(k => `<button class="${st === k ? 'on' : ''}" data-act="stage" data-s="${k}" data-id="${id}" style="--c:${STATUS[k].c}" aria-pressed="${st === k}">${STATUS[k].label}</button>`).join('')}</div>
-         ${st === 'active' ? (p.focus ? '<span class="chip focus">مشروع التركيز</span>' : `<button class="btn sm ghost" data-act="focus" data-id="${id}">اجعله تركيزي</button>`) : ''}`;
+      : `<div class="stage" role="group" aria-label="المرحلة">${WORK.map(k => `<button class="${st === k ? 'on' : ''}" data-act="stage" data-s="${k}" data-id="${id}" style="--c:${STATUS[k].c}" aria-pressed="${st === k}">${STATUS[k].label}</button>`).join('')}</div>`;
   } else stage = `<span class="st-pill"><span class="dot" style="--c:${STATUS[st].c}"></span>${STATUS[st].label}</span>`;
 
-  // سطر المعلومات
   const facts = [];
   if(st === 'active' && p.startedAt) facts.push('بدأ ' + fmt(p.startedAt));
   if(st === 'running' && p.runningSince) facts.push('في المتابعة منذ ' + fmt(p.runningSince));
@@ -400,18 +469,19 @@ function renderDrawer(force){
     : (p.idea ? `<p class="desc">${esc(p.idea)}</p>` : '');
 
   const props = [];
+  props.push(`<span>النوع</span>${O ? `<select class="inp" data-f="kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${p.kind === k ? 'selected' : ''}>${v.label}: ${v.long}</option>`).join('')}</select>` : `<span>${KIND[p.kind].label}</span>`}`);
   if(st !== 'idea'){
     props.push(`<span>متى ينتهي البناء؟</span>${O ? `<textarea class="inp" rows="1" data-f="doneDef" placeholder="نتيجة يمكن قياسها">${esc(p.doneDef)}</textarea>` : `<span>${esc(p.doneDef) || '—'}</span>`}`);
     if(st !== 'done') props.push(`<span>الموعد النهائي</span>${O ? `<input class="inp" type="date" data-f="deadline" value="${esc(p.deadline)}">` : `<span>${p.deadline ? fmt(p.deadline) : '—'}</span>`}`);
     if(st === 'running') props.push(`<span>ساعات المتابعة أسبوعياً</span>${O ? `<input class="inp" type="number" min="0" max="40" step="0.5" data-f="upkeepHours" value="${p.upkeepHours}">` : `<span>${p.upkeepHours || '—'}</span>`}`);
   }
 
-  // المهام
   const open = p.tasks.filter(t => !t.done), done = p.tasks.filter(t => t.done), pr = progress(p);
+  const inToday = new Set(getDay(dayStr()).items.map(i => i.tid).filter(Boolean));
   const taskRow = (t, i) => `<li class="${t.done ? 'done' : ''}">
       <input type="checkbox" data-toggle="${id}:${esc(t.id)}" ${t.done ? 'checked' : ''} ${O ? '' : 'disabled'} aria-label="${esc(t.text)}">
-      <span>${esc(t.text)}${!t.done && i === 0 && O ? ' <em class="tag">التالية</em>' : ''}${t.done && t.doneAt ? ` <small class="muted">${fmtShort(t.doneAt)}</small>` : ''}</span>
-      ${O ? `<span class="row-act">${t.done || i === 0 ? '' : `<button class="icon" data-act="up" data-id="${id}" data-t="${esc(t.id)}" title="اجعلها التالية" aria-label="اجعلها التالية">↑</button>`}<button class="icon" data-act="deltask" data-id="${id}" data-t="${esc(t.id)}" title="حذف" aria-label="حذف المهمة">×</button></span>` : ''}</li>`;
+      <span>${esc(t.text)}${!t.done && O && inToday.has(t.id) ? ' <em class="tag">في اليوم</em>' : ''}${t.done && t.doneAt ? ` <small class="muted">${fmtShort(t.doneAt)}</small>` : ''}</span>
+      ${O ? `<span class="row-act">${t.done ? '' : `${inToday.has(t.id) ? '' : `<button class="icon" data-act="totoday" data-id="${id}" data-t="${esc(t.id)}" title="أضفها إلى اليوم" aria-label="أضفها إلى اليوم">☀</button>`}${i === 0 ? '' : `<button class="icon" data-act="up" data-id="${id}" data-t="${esc(t.id)}" title="انقلها إلى الأعلى" aria-label="انقلها إلى الأعلى">↑</button>`}`}<button class="icon" data-act="deltask" data-id="${id}" data-t="${esc(t.id)}" title="حذف" aria-label="حذف المهمة">×</button></span>` : ''}</li>`;
   const tasksSec = st === 'idea' ? '' : `<section class="dr-s">
     <div class="sh"><h3>${st === 'running' ? 'مهام البناء' : 'المهام'}</h3><span class="n">${done.length} من ${p.tasks.length}</span></div>
     ${p.tasks.length ? bar(pr) : ''}
@@ -420,29 +490,29 @@ function renderDrawer(force){
     ${done.length ? `<details class="done-tasks"><summary>المنجزة (${done.length})</summary><ul class="checks tasks">${done.slice().reverse().map(taskRow).join('')}</ul></details>` : ''}
   </section>`;
 
-  // المتابعة المتكررة
   const ad = adherence(p);
+  const counterBtn = r => { const c = countNow(r), full = c >= r.times;
+    return `<button class="counter ${full ? 'ok' : ''}" data-act="rlog" data-id="${id}" data-r="${esc(r.id)}" ${O ? '' : 'disabled'} aria-label="${esc(r.text)}: ${Math.min(c, r.times)} من ${r.times}" title="${full ? 'مكتمل. اضغط للتراجع' : 'سجّل مرة'}">${full ? '✓ ' : O ? '+ ' : ''}${Math.min(c, r.times)}/${r.times}</button>`; };
   const routSec = st === 'running' || p.routines.length ? `<section class="dr-s">
     <div class="sh"><h3>المتابعة المتكررة</h3><span class="n">${p.routines.length ? 'التزام ' + ad + '%' : ''}</span></div>
     ${p.routines.length ? bar(ad, 'var(--s-running)') : ''}
-    <ul class="checks">${p.routines.map(r => `<li class="${countNow(r) >= r.times ? 'full' : ''}">${counterBtn(p, r)}<span>${esc(r.text)} <span class="fq">${freqLabel(r)}</span></span>
+    <ul class="checks">${p.routines.map(r => `<li class="${countNow(r) >= r.times ? 'full' : ''}">${counterBtn(r)}<span>${esc(r.text)} <span class="fq">${freqLabel(r)} · ${PERIOD_NOW[r.freq]}</span></span>
       ${O ? `<span class="row-act"><button class="icon" data-act="delr" data-id="${id}" data-r="${esc(r.id)}" title="حذف" aria-label="حذف">×</button></span>` : ''}</li>`).join('')}</ul>
     ${O ? `<form class="addrow" data-form="routine"><input class="inp" name="t" placeholder="+ مهمة متكررة: نشر، رد على الزبناء…" aria-label="مهمة متكررة جديدة"><select class="inp" name="f" aria-label="التكرار">${RF_OPTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select><button class="btn sm">إضافة</button></form>` : ''}
   </section>` : '';
 
-  // الأولوية (لصاحب اللوحة فقط)
   const prioSec = O ? `<details class="dr-s prio" ${st === 'idea' ? 'open' : ''}><summary><h3>الأولوية</h3><span class="chip score">${score(p)}/100</span></summary>
-    <div class="prio-grid">${Object.entries(CRIT).map(([k, c]) => `<label><span>${c.label}</span><select class="inp" data-f="${k}">${[5,4,3,2,1].map(n => `<option value="${n}" ${p[k] === n ? 'selected' : ''}>${c.opts[n]}</option>`).join('')}</select></label>`).join('')}</div>
+    <div class="prio-grid">${Object.entries(C).map(([k, c]) => `<label><span>${c.label}</span><select class="inp" data-f="${k}">${[5,4,3,2,1].map(n => `<option value="${n}" ${p[k] === n ? 'selected' : ''}>${c.opts[n]}</option>`).join('')}</select></label>`).join('')}</div>
     <p class="muted est">الوقت التقديري ${estText(p)}</p></details>` : '';
 
   $('#drawer').innerHTML = `<header class="dr-h"><span class="dot" style="--c:${STATUS[st].c}"></span>
       <input class="dr-title" data-f="name" value="${esc(p.name)}" ${O ? '' : 'disabled'} aria-label="اسم المشروع">
       <button class="icon" data-act="close-drawer" title="إغلاق" aria-label="إغلاق">×</button></header>
     <div class="dr-body">
-      <div class="stage-row">${stage}</div>
+      <div class="stage-row">${stage}${kindChip(p)}</div>
       ${head}
       ${facts.length ? `<div class="facts">${facts.join(' · ')}</div>` : ''}
-      ${props.length ? `<div class="props">${props.join('')}</div>` : ''}
+      <div class="props">${props.join('')}</div>
       ${st === 'running' ? routSec + tasksSec : tasksSec + routSec}
       ${prioSec}
       ${O ? `<div class="dr-foot"><button class="btn sm ghost danger" data-act="del" data-id="${id}">حذف ${st === 'idea' ? 'الفكرة' : 'المشروع'}</button></div>` : ''}
@@ -460,29 +530,25 @@ $('#drawer').addEventListener('focusout', () => setTimeout(() => {
 async function setStatus(p, s){
   if(s === p.status) return true;
   if(s === 'active' && list('active').length >= S.meta.maxActive){
-    toast(`في البناء ${list('active').length} مشاريع والحد ${S.meta.maxActive}. أنهِ واحداً أو انقله إلى المتابعة أولاً.`); return false;
+    toast(`مرحلة البناء فيها ${list('active').length} مشاريع والحد ${S.meta.maxActive}. أنهِ واحداً أو انقله إلى المتابعة أولاً.`); return false;
   }
   const left = p.tasks.filter(t => !t.done).length;
   if(s === 'running' && p.status === 'active' && left && !(await confirmBox(`بقيت ${left} مهام غير منجزة في «${p.name}». تنقله إلى المتابعة رغم ذلك؟`, 'انقله'))) return false;
   if(s === 'done' && p.status === 'running' && !(await confirmBox(`اعتبار «${p.name}» منجزاً يعني التوقف عن متابعته. متأكد؟`, 'نعم'))) return false;
   if(s === 'done' && p.status === 'active' && left && !(await confirmBox(`بقيت ${left} مهام غير منجزة في «${p.name}». تعتبره منجزاً رغم ذلك؟`, 'نعم'))) return false;
-  const wasFocus = p.focus;
   p.status = s;
-  if(s !== 'active') p.focus = false;
-  if(s === 'active'){ p.startedAt = p.startedAt || now(); if(!list('active').some(x => x.focus && x !== p)) p.focus = true; }
+  if(s === 'active') p.startedAt = p.startedAt || now();
   if(s === 'running') p.runningSince = p.runningSince || now();
   if(s === 'done') p.doneAt = now();
   persist(p);
-  if(wasFocus && s !== 'active'){ const nx = list('active')[0]; if(nx){ nx.focus = true; persist(nx, false); } }
-  if(s === 'active') toast(p.tasks.length ? `«${p.name}» في البناء الآن.` : `«${p.name}» في البناء. أضف أول مهمة.`);
+  if(s === 'active') toast(p.tasks.length ? `«${p.name}» في مرحلة البناء الآن.` : `«${p.name}» في مرحلة البناء. أضف أول مهمة.`);
   if(s === 'running') toast(p.routines.length ? 'انتقل إلى المتابعة والتطوير.' : 'انتقل إلى المتابعة. أضف مهامه المتكررة.');
   if(s === 'done') toast('مبروك!');
   return true;
 }
-function setFocus(p){ S.projects.forEach(x => { if(x.focus && x !== p){ x.focus = false; persist(x, false); } }); p.focus = true; persist(p, false); }
 
 /* ================= النوافذ ================= */
-function openModal(html){ $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); const f = $('#modalBox input:not([type=hidden]),#modalBox textarea'); if(f) setTimeout(() => f.focus(), 30); }
+function openModal(html){ $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); const f = $('#modalBox input:not([type=hidden]):not([type=checkbox]):not([type=radio]),#modalBox textarea'); if(f) setTimeout(() => f.focus(), 30); }
 function closeModal(){ $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; }
 $('#modal').addEventListener('mousedown', e => { if(e.target.id === 'modal') closeModal(); });
 function confirmBox(msg, ok = 'نعم', danger){
@@ -495,12 +561,13 @@ function confirmBox(msg, ok = 'نعم', danger){
 function openNew(){
   openModal(`<h2>فكرة أو مشروع جديد</h2><form id="newForm">
     <label class="fld"><span>الاسم</span><input class="inp" name="name" required></label>
+    <div class="fld"><span class="lbl">النوع</span><div class="seg">${Object.entries(KIND).map(([k, v]) => `<label><input type="radio" name="kind" value="${k}" ${(view === 'ideas' ? ideaTab : 'earn') === k ? 'checked' : ''}><span>${v.label}: ${v.long}</span></label>`).join('')}</div></div>
     <label class="fld"><span>وصف قصير <span class="muted">(اختياري)</span></span><textarea class="inp" name="idea" rows="2"></textarea></label>
-    <label class="fld"><span>أين يذهب؟</span><select class="inp" name="status"><option value="idea">الأفكار</option><option value="active">مشاريعي: في البناء</option><option value="running">مشاريعي: متابعة وتطوير</option></select></label>
+    <label class="fld"><span>أين يذهب؟</span><select class="inp" name="status"><option value="idea">الأفكار</option><option value="active">مشاريعي: مرحلة البناء</option><option value="running">مشاريعي: متابعة وتطوير</option></select></label>
     <div class="mb"><button class="btn primary">إنشاء</button><button type="button" class="btn ghost" data-act="close-modal">إلغاء</button></div></form>`);
   $('#newForm').addEventListener('submit', async e => {
     e.preventDefault(); const f = e.target, name = f.name.value.trim(); if(!name) return;
-    const p = norm({id:uid(), name, idea:f.idea.value.trim(), status:'idea'});
+    const p = norm({id:uid(), name, idea:f.idea.value.trim(), kind:f.kind.value, status:'idea'});
     S.projects.push(p); closeModal();
     if(f.status.value !== 'idea'){ if(!(await setStatus(p, f.status.value))) persist(p); } else persist(p);
     openDrawer(p.id);
@@ -511,7 +578,7 @@ function openSettings(){
   openModal(`<h2>الإعدادات</h2><form id="setForm">
     <div class="f2"><label class="fld"><span>اسمي</span><input class="inp" name="owner" value="${esc(m.owner)}"></label>
     <label class="fld"><span>اسم المنتور</span><input class="inp" name="mentor" value="${esc(m.mentor)}"></label></div>
-    <div class="f2"><label class="fld"><span>أقصى عدد مشاريع في البناء</span><select class="inp" name="maxActive">${[1,2,3,4].map(n => `<option value="${n}" ${m.maxActive === n ? 'selected' : ''}>${n}${n === 2 ? ' (موصى به)' : ''}</option>`).join('')}</select></label>
+    <div class="f2"><label class="fld"><span>أقصى عدد مشاريع في مرحلة البناء</span><select class="inp" name="maxActive">${[1,2,3,4].map(n => `<option value="${n}" ${m.maxActive === n ? 'selected' : ''}>${n}${n === 2 ? ' (موصى به)' : ''}</option>`).join('')}</select></label>
     <label class="fld"><span>ساعات العمل أسبوعياً</span><select class="inp" name="hoursPerWeek">${[3,5,7,10,15,20,30,40].map(n => `<option value="${n}" ${m.hoursPerWeek === n ? 'selected' : ''}>${n} ساعات</option>`).join('')}</select></label></div>
     <div class="mb"><button class="btn primary">حفظ</button><button type="button" class="btn ghost" data-act="close-modal">إغلاق</button></div></form>
     <hr class="sep"><p style="font-size:13px">نسخة احتياطية في ملف، أو استيراد مشاريع من ملف.</p>
@@ -528,7 +595,7 @@ function openAccount(){
     <div class="mb">${isOwner() ? '<button class="btn" data-act="new">+ فكرة أو مشروع</button><button class="btn" data-act="settings">الإعدادات</button>' : ''}<button class="btn" data-act="logout">خروج</button><button class="btn ghost" data-act="close-modal">إغلاق</button></div>`);
 }
 function exportJSON(){
-  const blob = new Blob([JSON.stringify({projects:S.projects, meta:S.meta}, null, 2)], {type:'application/json'});
+  const blob = new Blob([JSON.stringify({projects:S.projects, habits:S.habits, meta:S.meta}, null, 2)], {type:'application/json'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `mashari3-backup-${dayStr()}.json`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toast('تم تنزيل النسخة الاحتياطية');
@@ -540,8 +607,9 @@ $('#importFile').addEventListener('change', e => {
     try{
       const d = JSON.parse(rd.result); const arr = Array.isArray(d) ? d : d.projects; if(!Array.isArray(arr)) throw 0;
       closeModal();
-      if(!(await confirmBox(`استيراد ${arr.length} مشروع؟`, 'استيراد'))) return;
-      arr.map(norm).forEach(p => { S.projects = S.projects.filter(x => x.id !== p.id); S.projects.push(p); store.saveProject(plain(p)).catch(failSave); });
+      if(!(await confirmBox(`استيراد ${arr.length} مشروع${Array.isArray(d.habits) && d.habits.length ? ` و${d.habits.length} عادة` : ''}؟`, 'استيراد'))) return;
+      arr.map(norm).forEach(p => { S.projects = S.projects.filter(x => x.id !== p.id); S.projects.push(p); store.save('projects', plain(p)).catch(failSave); });
+      (Array.isArray(d.habits) ? d.habits : []).map(normHabit).forEach(h => { S.habits = S.habits.filter(x => x.id !== h.id); S.habits.push(h); store.save('habits', plain(h)).catch(failSave); });
       if(d.meta && Object.keys(d.meta).length){ S.meta = {...S.meta, ...d.meta}; persistMeta(); }
       render(); toast(`تم استيراد ${arr.length} مشروع`);
     }catch(err){ toast('هذا الملف ليس ملف مشاريع صالحاً'); }
@@ -552,7 +620,7 @@ $('#importFile').addEventListener('change', e => {
 /* ================= الأحداث ================= */
 document.addEventListener('click', async e => {
   const v = e.target.closest('[data-view]');
-  if(v){ view = v.dataset.view; try{ localStorage.setItem('mashari3-view', view); }catch(_){} closeModal(); render(); window.scrollTo(0, 0); return; }
+  if(v){ view = v.dataset.view; lsSet('mashari3-view', view); closeModal(); closeDrawer(); render(); window.scrollTo(0, 0); return; }
   const b = e.target.closest('[data-act]');
   if(b){
     if(b.disabled) return;
@@ -566,23 +634,32 @@ document.addEventListener('click', async e => {
       case 'close-modal': closeModal(); break;
       case 'export': exportJSON(); break;
       case 'import': if(isOwner()) $('#importFile').click(); break;
-      case 'focus': if(p && isOwner()) setFocus(p); break;
+      case 'itab': ideaTab = b.dataset.k; lsSet('mashari3-ideatab', ideaTab); render(); break;
       case 'start': if(p && isOwner() && await setStatus(p, 'active')){ if(openId === p.id) renderDrawer(true); } break;
       case 'stage': if(p && isOwner()){ await setStatus(p, b.dataset.s); renderDrawer(true); } break;
       case 'del': if(p && isOwner() && await confirmBox(`حذف «${p.name}» نهائياً؟`, 'حذف', true)) removeProject(p); break;
       case 'deltask': if(p && isOwner()){ p.tasks = p.tasks.filter(t => t.id !== b.dataset.t); persist(p); renderDrawer(true); } break;
       case 'up': if(p && isOwner()){ const i = p.tasks.findIndex(t => t.id === b.dataset.t); if(i > -1){ const [t] = p.tasks.splice(i, 1); p.tasks.unshift(t); persist(p, false); renderDrawer(true); } } break;
+      case 'totoday': if(p && isOwner()){ const t = p.tasks.find(x => x.id === b.dataset.t); if(t){ addTodayItem({text:t.text, pid:p.id, tid:t.id}); toast('أُضيفت إلى اليوم'); renderDrawer(true); } } break;
       case 'delr': { if(!p || !isOwner()) break; const r = p.routines.find(x => x.id === b.dataset.r);
         if(r && await confirmBox(`حذف «${r.text}»؟`, 'حذف', true)){ p.routines = p.routines.filter(x => x !== r); persist(p); renderDrawer(true); } break; }
       case 'rlog': { if(!p || !isOwner()) break; const r = p.routines.find(x => x.id === b.dataset.r); if(!r) break;
         if(countNow(r) >= r.times){ const ps = periodStart(r.freq); for(let i = r.log.length - 1; i >= 0; i--){ if(new Date(r.log[i]).getTime() >= ps){ r.log.splice(i, 1); break; } } }
         else { r.log.push(now()); r.log = r.log.slice(-150); if(countNow(r) >= r.times) toast(`«${r.text}» مكتملة ${PERIOD_NOW[r.freq]}`); }
         persist(p); break; }
+      case 'pick': if(isOwner()) openPicker(); break;
+      case 'tdel': { const d = getDay(dayStr()); d.items = d.items.filter(x => x.id !== b.dataset.i); saveDay(d); break; }
+      case 'carry': { const c = carryCandidate(); if(!c) break; const d = getDay(dayStr());
+        d.items = [...d.items, ...c.items.map(x => ({id:uid(), text:x.text, done:false, doneAt:null, pid:x.pid, tid:x.tid, rid:null}))]; saveDay(d); toast('نُقلت إلى اليوم'); break; }
+      case 'hweek': { const d = +b.dataset.d; habitWeek = d === 0 ? 0 : Math.min(0, habitWeek + d); render(); break; }
+      case 'htoggle': { const h = S.habits.find(x => x.id === b.dataset.id); if(!h || !isOwner()) break; const k = b.dataset.d;
+        if(h.log[k]) delete h.log[k]; else h.log[k] = true; saveHabit(h); break; }
+      case 'hedit': { const h = S.habits.find(x => x.id === b.dataset.id); if(h && isOwner()) openHabitEdit(h); break; }
     }
     return;
   }
   const o = e.target.closest('[data-open]');
-  if(o && !e.target.closest('input,button,select,textarea,label')) openDrawer(o.dataset.open);
+  if(o && (o.matches('small.from') || !e.target.closest('input,button,select,textarea,label'))) openDrawer(o.dataset.open);
 });
 document.addEventListener('keydown', e => {
   if(e.key === 'Escape'){ if(!$('#modal').classList.contains('hidden')) closeModal(); else if(openId) closeDrawer(); return; }
@@ -590,6 +667,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target;
+  if(t.dataset.today){ if(!isOwner()) return; toggleToday(t.dataset.today, t.checked); return; }
   if(t.dataset.toggle){
     if(!isOwner()){ t.checked = !t.checked; return; }
     const [pid, tid] = t.dataset.toggle.split(':'); const p = byId(pid), task = p && p.tasks.find(x => x.id === tid); if(!task) return;
@@ -603,27 +681,28 @@ document.addEventListener('change', async e => {
     if(f === 'name'){ const v = t.value.trim(); if(!v){ t.value = p.name; return; } p.name = v; }
     else if(CRIT[f]) p[f] = c5(t.value);
     else if(f === 'upkeepHours') p.upkeepHours = Math.max(0, Math.min(40, +t.value || 0));
+    else if(f === 'kind') p.kind = t.value === 'dawah' ? 'dawah' : 'earn';
     else p[f] = t.value.trim();
     persist(p, false);
-    if(CRIT[f]) renderDrawer(true);
+    if(CRIT[f] || f === 'kind') renderDrawer(true);
   }
 });
 document.addEventListener('submit', e => {
-  const f = e.target;
-  if(f.matches('.qadd-top')){
-    e.preventDefault(); if(!isOwner()) return;
-    const i = f.querySelector('input'), name = i.value.trim(); if(!name) return;
-    i.value = ''; const p = norm({id:uid(), name, status:'idea'}); S.projects.push(p); persist(p);
-    toast('أُضيفت. افتحها لتكمل الأولوية.'); return;
-  }
-  if(f.dataset.form === 'task' || f.dataset.form === 'routine'){
-    e.preventDefault(); const p = byId(openId); if(!p || !isOwner()) return;
-    const text = f.t.value.trim(); if(!text) return;
-    if(f.dataset.form === 'task'){ if(p.tasks.some(t => t.text === text)){ toast('هذه المهمة موجودة'); return; } p.tasks.push({id:uid(), text, done:false, doneAt:null, createdAt:now()}); }
+  const f = e.target, form = f.dataset.form;
+  if(!form) return;
+  e.preventDefault(); if(!isOwner()) return;
+  const input = f.querySelector('input[name=t]'), text = input ? input.value.trim() : '';
+  if(!text) return;
+  if(form === 'idea'){ input.value = ''; const p = norm({id:uid(), name:text, kind:ideaTab, status:'idea'}); S.projects.push(p); persist(p); toast('أُضيفت. افتحها لتكمل الأولوية.'); return; }
+  if(form === 'today'){ input.value = ''; addTodayItem({text}); return; }
+  if(form === 'habit'){ input.value = ''; const h = normHabit({id:uid(), name:text, createdAt:now(), log:{}}); S.habits.push(h); saveHabit(h); return; }
+  if(form === 'task' || form === 'routine'){
+    const p = byId(openId); if(!p) return;
+    if(form === 'task'){ if(p.tasks.some(t => t.text === text)){ toast('هذه المهمة موجودة'); return; } p.tasks.push({id:uid(), text, done:false, doneAt:null, createdAt:now()}); }
     else { if(p.routines.some(r => r.text === text)){ toast('هذه المهمة موجودة'); return; }
       const [freq, times] = f.f.value.split(':'); p.routines.push({id:uid(), text, freq, times:+times, createdAt:now(), log:[]}); }
     persist(p); renderDrawer(true);
-    const again = $(`#drawer form[data-form="${f.dataset.form}"] input`); if(again) again.focus();
+    const again = $(`#drawer form[data-form="${form}"] input`); if(again) again.focus();
   }
 });
 })();

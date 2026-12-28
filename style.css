@@ -4,6 +4,7 @@
   --bg:#0d0e10;--panel:#131417;--card:#191a1e;--hover:#202227;--line:#25272d;--line2:#30323a;
   --ink:#e9eaed;--ink2:#c2c5cc;--mut:#868a94;--acc:#7b83ff;--acc2:#5b63e6;--danger:#ff6b6b;
   --s-idea:#8b8f98;--s-active:#4f8cff;--s-running:#2fbf71;--s-paused:#e3a33b;--s-done:#a77bff;
+  --k-earn:#e2b552;--k-dawah:#3cc3b0;
   color-scheme:dark;
 }
 *{box-sizing:border-box;min-width:0}
@@ -99,8 +100,6 @@ body.is-mentor .owner-only,body:not(.is-mentor) .mentor-only{display:none!import
 .empty-state p{margin:0 0 16px}
 
 /* ---------- اليوم ---------- */
-.today{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;align-items:start}
-.today .c1,.today .c2{display:flex;flex-direction:column;gap:16px}
 .focus-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
 .focus-txt{flex:1 1 auto;min-width:0}
 .lab{font-size:12px;font-weight:600;color:var(--s-active)}
@@ -250,6 +249,57 @@ body.is-mentor .owner-only,body:not(.is-mentor) .mentor-only{display:none!import
 .dr-foot{border-top:1px solid var(--line);padding-top:12px}
 .f2{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
 
+/* ---------- النوع: ربحي / دعوي ---------- */
+.chip.kind{color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);font-weight:600}
+.ktabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.ktabs button{display:flex;align-items:center;gap:8px;border:0;background:none;color:var(--mut);padding:10px 14px;cursor:pointer;font-size:14px;font-weight:600;border-bottom:2px solid transparent;margin-bottom:-1px}
+.ktabs button:hover{color:var(--ink)}
+.ktabs button.on{color:var(--ink);border-bottom-color:var(--c)}
+.ktab-note{font-size:13px;color:var(--mut);margin:0 0 14px}
+.lbl{display:block;font-size:13px;color:var(--ink2);margin-bottom:5px;font-weight:500}
+.fld .seg{margin:0}
+
+/* ---------- اليوم ---------- */
+.day{max-width:760px}
+.day-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:-4px 0 14px}
+.day-tools .muted{font-size:13px}
+.day>.bar{margin-bottom:8px}
+.day-list{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px 8px}
+.day-list li{padding:10px 6px;font-size:15px}
+.day-list input[type=checkbox]{width:20px;height:20px}
+.from{display:inline-block;font-size:12px;color:var(--s-active);background:color-mix(in srgb,var(--s-active) 12%,transparent);border-radius:5px;padding:0 6px;margin-inline-start:6px;cursor:pointer;text-decoration:none!important}
+.carry{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:color-mix(in srgb,var(--s-paused) 10%,transparent);border:1px solid color-mix(in srgb,var(--s-paused) 30%,transparent);border-radius:10px;padding:8px 12px;margin-bottom:14px;font-size:13px}
+.empty-state.slim{padding:26px 20px}
+.empty-state.slim h2{font-size:16px}
+.empty-state.slim p{margin:0}
+.picker{max-height:55vh;overflow:auto;margin:0 -4px;padding:0 4px}
+.picker .chk{display:flex;gap:10px;align-items:center;padding:6px 4px;font-size:14px;cursor:pointer;border-radius:6px}
+.picker .chk:hover{background:var(--hover)}
+
+/* ---------- العادات ---------- */
+.hab-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.hab-nav{display:flex;align-items:center;gap:8px}
+.hab-nav b{min-width:110px;text-align:center;font-size:14px}
+.hab-top .muted{font-size:13px}
+.hab-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.hab{width:100%;border-collapse:collapse}
+.hab th{font-size:12px;color:var(--mut);font-weight:500;padding:10px 4px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+.hab th small{display:block;font-size:11px}
+.hab th.hn,.hab td.hn{text-align:start;padding-inline:12px;min-width:120px}
+.hab td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:center}
+.hab tr:last-child td{border-bottom:0}
+.hab th.tday{color:var(--ink);font-weight:700}
+.hab td.tday{background:color-mix(in srgb,var(--acc) 6%,transparent)}
+.hab td.num{font-size:12.5px;color:var(--ink2);white-space:nowrap;font-variant-numeric:tabular-nums;padding-inline:8px}
+.hname{background:none;border:0;padding:0;cursor:pointer;font-weight:600;text-align:start;color:var(--ink)}
+.hname:hover{text-decoration:underline;text-underline-offset:3px}
+.hc{width:34px;height:34px;border-radius:9px;border:1px solid var(--line2);background:var(--bg);cursor:pointer;color:#062312;font-weight:700;font-size:15px}
+.hc:hover:not(:disabled){border-color:var(--s-running)}
+.hc.on{background:var(--s-running);border-color:var(--s-running)}
+.hc:disabled{opacity:.3;cursor:default}
+.hadd{margin-top:14px}
+.hsub{display:none;font-size:11px;color:var(--mut);margin-top:2px}
+
 /* ---------- نوافذ ---------- */
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:64px 16px;overflow:auto}
 .modal-box{background:var(--panel);border:1px solid var(--line2);border-radius:14px;width:min(480px,100%);padding:20px 22px}
@@ -268,7 +318,7 @@ body.is-mentor .owner-only,body:not(.is-mentor) .mentor-only{display:none!import
   .tabbar{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top:1px solid var(--line);z-index:20;padding:6px 8px 6px;gap:4px}
   .tabbar button{flex:1;border:0;background:none;color:var(--mut);padding:9px 4px;border-radius:8px;font-size:13px;cursor:pointer}
   .tabbar button.on{color:var(--ink);background:var(--hover);font-weight:600}
-  .today,.ov{grid-template-columns:1fr}
+  .ov{grid-template-columns:1fr}
   .ostats{grid-template-columns:1fr 1fr}
   .inp,select,textarea{font-size:16px}
   .props,.f2,.prio-grid{grid-template-columns:1fr}
@@ -278,4 +328,9 @@ body.is-mentor .owner-only,body:not(.is-mentor) .mentor-only{display:none!import
   .toast{bottom:84px}
   .idea-row{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:6px 12px}
   .idea-row .btn{grid-column:2 / -1;justify-self:start}
+  .hc{width:30px;height:30px}
+  .hsub{display:block}
+  .hab td{padding:6px 2px}
+  .hab th.hn,.hab td.hn{min-width:96px;padding-inline:8px}
+  .ktabs button{padding:10px 8px}
 }

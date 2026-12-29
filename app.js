@@ -84,8 +84,8 @@ function norm(p){
 const normHabit = h => ({id:String(h.id || uid()), name:String(h.name || 'عادة'), createdAt:h.createdAt || now(),
   log:Object.fromEntries(Object.entries(h.log && typeof h.log === 'object' ? h.log : {}).filter(([k, v]) => /^\d{4}-\d\d-\d\d$/.test(k) && v))});
 const normDay = d => ({id:String(d.id || d.date), date:String(d.date || d.id),
-  items:(Array.isArray(d.items) ? d.items : []).filter(i => i && (i.text || i.tid || i.rid)).map(i => ({id:String(i.id || uid()), text:String(i.text || ''),
-    done:!!i.done, doneAt:i.doneAt || null, pid:i.pid || null, tid:i.tid || null, rid:i.rid || null, logAt:i.logAt || null}))});
+  items:(Array.isArray(d.items) ? d.items : []).filter(i => i && (i.text || i.tid || i.rid || i.gid)).map(i => ({id:String(i.id || uid()), text:String(i.text || ''),
+    done:!!i.done, doneAt:i.doneAt || null, pid:i.pid || null, tid:i.tid || null, rid:i.rid || null, gid:i.gid || null, logAt:i.logAt || null}))});
 
 function periodStart(freq){ const d = new Date(); d.setHours(0, 0, 0, 0); if(freq === 'week') d.setDate(d.getDate() - (d.getDay() + 6) % 7); if(freq === 'month') d.setDate(1); return d.getTime(); }
 const countNow = r => r.log.filter(x => new Date(x).getTime() >= periodStart(r.freq)).length;
@@ -97,7 +97,7 @@ const weekAgo = () => Date.now() - 7 * 864e5;
 const doneThisWeek = p => p.tasks.filter(t => t.done && t.doneAt && new Date(t.doneAt) >= weekAgo()).length;
 
 /* ================= الحالة ================= */
-let S = {projects:[], habits:[], days:{}, money:{months:{}, goals:[]}, meta:{...DEF_META}};
+let S = {projects:[], habits:[], days:{}, money:{months:{}, goals:[]}, gtd:[], meta:{...DEF_META}};
 let role = null, openId = null, loaded = false, drawerStale = false, habitWeek = 0, moneyMonth = null;
 const ls = (k, d) => { try{ return localStorage.getItem(k) || d; }catch(e){ return d; } };
 const lsSet = (k, v) => { try{ localStorage.setItem(k, v); }catch(e){} };
@@ -131,7 +131,7 @@ function makeLocalStore(){
     subscribe(h, mentor){
       const d = read();
       h.projects(mentor ? d.projects.filter(p => WORK.includes(p.status)) : d.projects); h.meta(d.meta || {});
-      if(!mentor){ h.habits(d.habits || []); h.money(d.money || []); h.days((d.days || []).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 7)); }
+      if(!mentor){ h.habits(d.habits || []); h.money(d.money || []); h.gtd(d.gtd || []); h.days((d.days || []).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 7)); }
       return () => {};
     },
     async save(col, doc){ const d = read(); d[col] = (d[col] || []).filter(x => x.id !== doc.id); d[col].push(doc); write(d); },
@@ -158,6 +158,7 @@ function makeFireStore(){
       if(!mentor){
         subs.push(db.collection('habits').onSnapshot(s => h.habits(docs(s)), h.error));
         subs.push(db.collection('money').onSnapshot(s => h.money(docs(s)), h.error));
+        subs.push(db.collection('gtd').onSnapshot(s => h.gtd(docs(s)), h.error));
         subs.push(db.collection('days').orderBy('date', 'desc').limit(7).onSnapshot(s => h.days(docs(s)), h.error));
       }
       return () => subs.forEach(u => u());
@@ -196,11 +197,12 @@ store.onAuth(r => {
   if(!r){ showLogin(); return; }
   if(r === 'unknown'){ store.logout(); showLogin('هذا الحساب غير معرّف في config.js'); return; }
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
-  const allowed = isOwner() ? ['today', 'projects', 'ideas', 'habits', 'money'] : ['overview'];
+  const allowed = isOwner() ? ['today', 'projects', 'ideas', 'gtd', 'habits', 'money'] : ['overview'];
   if(!allowed.includes(view)) view = allowed[0];
   unsub = store.subscribe({
     projects: ps => { S.projects = ps.map(norm); loaded = true; render(); },
     meta: m => { S.meta = {...DEF_META, ...m}; render(); },
+    gtd: gs => { S.gtd = gs.map(normGtd); render(); },
     money: ms => { S.money = {months:{}, goals:[]}; ms.forEach(d => { if(d.id === 'goals') S.money.goals = (Array.isArray(d.items) ? d.items : []).map(normGoal); else if(/^\d{4}-\d\d$/.test(d.month || '')) S.money.months[d.month] = normMonth(d); }); render(); },
     habits: hs => { S.habits = hs.map(normHabit).sort((a, b) => a.createdAt.localeCompare(b.createdAt)); render(); },
     days: ds => { const t = S.days[dayStr()]; S.days = {}; ds.map(normDay).forEach(d => S.days[d.id] = d); if(t && !S.days[t.id]) S.days[t.id] = t; render(); },
@@ -245,10 +247,11 @@ function render(){
     const left = todayItems().filter(x => !x.done).length;
     const cb = $('#cntToday'); cb.textContent = left; cb.classList.toggle('hidden', !left);
     $('#cntIdeas').textContent = list('idea').length || '';
+    $('#cntGtd').textContent = S.gtd.filter(g => !g.done && g.list === 'inbox').length || '';
   }
   const ae = document.activeElement, keep = ae && ae.dataset && ae.dataset.keep && $('#view').contains(ae) ? {k:ae.dataset.keep, v:ae.value} : null;
   if(!loaded){ setHead('', ''); $('#view').innerHTML = '<p class="muted">جارٍ التحميل…</p>'; }
-  else ({today:renderToday, projects:renderProjects, ideas:renderIdeas, habits:renderHabits, money:renderMoney, overview:renderOverview}[view] || renderToday)();
+  else ({today:renderToday, projects:renderProjects, ideas:renderIdeas, habits:renderHabits, money:renderMoney, gtd:renderGtd, overview:renderOverview}[view] || renderToday)();
   if(keep){ const i = $(`[data-keep="${keep.k}"]`); if(i){ i.value = keep.v; i.focus(); } }
   if(openId) renderDrawer();
 }
@@ -261,6 +264,7 @@ function resolveItem(it){
   const p = it.pid ? byId(it.pid) : null;
   if(p && it.tid){ const t = p.tasks.find(x => x.id === it.tid); if(t) return {...it, text:t.text, done:t.done, p}; }
   if(p && it.rid){ const r = p.routines.find(x => x.id === it.rid); if(r) return {...it, text:r.text, p, r}; }
+  if(it.gid){ const g = S.gtd.find(x => x.id === it.gid); if(g) return {...it, text:g.title, done:g.done, p:null, g}; }
   return {...it, p:null, lost:!!(it.tid || it.rid)};
 }
 const todayItems = k => getDay(k || dayStr()).items.map(resolveItem);
@@ -278,7 +282,7 @@ function renderToday(){
   const items = todayItems(), done = items.filter(x => x.done).length, carry = carryCandidate();
   const row = it => `<li class="${it.done ? 'done' : ''}">
       <input type="checkbox" data-today="${esc(it.id)}" ${it.done ? 'checked' : ''} aria-label="${esc(it.text)}">
-      <span>${esc(it.text)}${it.p ? ` <small class="from k-${it.p.kind}" data-open="${esc(it.p.id)}">${KICON[it.p.kind]}${esc(it.p.name)}${it.r ? ' · متابعة' : ''}</small>` : ''}${it.lost ? ' <small class="muted">(حُذفت من المشروع)</small>' : ''}</span>
+      <span>${esc(it.text)}${it.p ? ` <small class="from k-${it.p.kind}" data-open="${esc(it.p.id)}">${KICON[it.p.kind]}${esc(it.p.name)}${it.r ? ' · متابعة' : ''}</small>` : ''}${it.g ? ' <small class="from gfrom">الصندوق</small>' : ''}${it.lost ? ' <small class="muted">(حُذفت من المشروع)</small>' : ''}</span>
       <span class="row-act"><button class="icon" data-act="tdel" data-i="${esc(it.id)}" title="أزلها من اليوم" aria-label="أزلها من اليوم">×</button></span></li>`;
   $('#view').innerHTML = `<div class="day">
     <form class="qadd-top" data-form="today"><input class="inp" data-keep="tadd" name="t" placeholder="ماذا ستعمل اليوم؟ اكتب مهمة ثم Enter" aria-label="مهمة لليوم"><button class="btn primary">إضافة</button></form>
@@ -293,6 +297,7 @@ function toggleToday(id, on){
   const d = getDay(dayStr()), it = d.items.find(x => x.id === id); if(!it) return;
   const r = resolveItem(it);
   if(r.p && it.tid){ const t = r.p.tasks.find(x => x.id === it.tid); t.done = on; t.doneAt = on ? now() : null; persist(r.p); }
+  else if(r.g){ r.g.done = on; r.g.doneAt = on ? now() : null; saveGtd(r.g); }
   else if(r.p && r.r){
     if(on){ const at = now(); r.r.log.push(at); it.logAt = at; }
     else if(it.logAt){ r.r.log = r.r.log.filter(x => x !== it.logAt); it.logAt = null; }
@@ -302,22 +307,24 @@ function toggleToday(id, on){
   saveDay(d);
 }
 function openPicker(){
-  const inToday = new Set(getDay(dayStr()).items.map(i => i.tid || i.rid).filter(Boolean));
+  const inToday = new Set(getDay(dayStr()).items.map(i => i.tid || i.rid || i.gid).filter(Boolean));
   const groups = [...list('active'), ...list('running')].map(p => {
     const tasks = p.tasks.filter(t => !t.done && !inToday.has(t.id)).map(t => ({p, t}));
     const routs = p.status === 'running' ? p.routines.filter(r => countNow(r) < r.times && !inToday.has(r.id)).map(r => ({p, r})) : [];
     return {p, items:[...tasks, ...routs]};
   }).filter(g => g.items.length);
+  const gn = S.gtd.filter(g => !g.done && g.list === 'next' && !inToday.has(g.id)).map(g => ({g}));
+  if(gn.length) groups.push({p:{name:'الصندوق: الخطوة التالية'}, items:gn});
   if(!groups.length){ toast('لا توجد مهام مفتوحة في مشاريعك. أضف مهام من صفحة المشروع.'); return; }
   let n = 0; const flat = [];
   openModal(`<h2>أضف إلى اليوم من مشاريعي</h2><div class="picker">${groups.map(g => `<div class="grp-h">${esc(g.p.name)}</div>${g.items.map(x => { flat.push(x); const i = n++;
-    return `<label class="chk"><input type="checkbox" data-i="${i}"><span>${esc(x.t ? x.t.text : x.r.text)}${x.r ? ` <span class="fq">${freqLabel(x.r)}</span>` : ''}</span></label>`; }).join('')}`).join('')}</div>
+    return `<label class="chk"><input type="checkbox" data-i="${i}"><span>${esc(x.t ? x.t.text : x.r ? x.r.text : x.g.title)}${x.r ? ` <span class="fq">${freqLabel(x.r)}</span>` : ''}</span></label>`; }).join('')}`).join('')}</div>
     <div class="mb"><button class="btn primary" id="pickAdd">أضف المحدد</button><button class="btn ghost" data-act="close-modal">إلغاء</button></div>`);
   $('#pickAdd').onclick = () => {
     const sel = $$('#modalBox input:checked').map(c => flat[+c.dataset.i]);
     if(!sel.length){ closeModal(); return; }
     const d = getDay(dayStr());
-    d.items = [...d.items, ...sel.map(x => ({id:uid(), text:x.t ? x.t.text : x.r.text, done:false, doneAt:null, pid:x.p.id, tid:x.t ? x.t.id : null, rid:x.r ? x.r.id : null}))];
+    d.items = [...d.items, ...sel.map(x => x.g ? {id:uid(), text:x.g.title, done:false, doneAt:null, gid:x.g.id} : {id:uid(), text:x.t ? x.t.text : x.r.text, done:false, doneAt:null, pid:x.p.id, tid:x.t ? x.t.id : null, rid:x.r ? x.r.id : null})];
     closeModal(); saveDay(d); toast(`أُضيفت ${sel.length} إلى اليوم`);
   };
 }
@@ -587,6 +594,142 @@ function openGoalEdit(g){
   $('#geDel').onclick = async () => { if(!(await confirmBox(`حذف الهدف «${g.name}»؟`, 'حذف', true))) return; S.money.goals = S.money.goals.filter(x => x !== g); saveGoals(); };
 }
 
+/* ================= الصندوق: نظام GTD (الوارد، الخطوة التالية، في الانتظار، يوماً ما، مرجع) ================= */
+const GLIST = {
+  inbox:   {t:'الوارد', c:'var(--acc)', hint:'كل جديد يدخل هنا. افرز كل عنصر: شيء تفعله، أم تنتظره، أم لاحقاً، أم للحفظ فقط؟'},
+  next:    {t:'الخطوة التالية', c:'var(--s-active)', hint:'أشياء تقدر تفعلها الآن، مرتبة حسب المشروع.'},
+  waiting: {t:'في الانتظار', c:'var(--s-paused)', hint:'متوقفة على شخص آخر. تابعها في المراجعة الأسبوعية.'},
+  someday: {t:'يوماً ما', c:'var(--s-done)', hint:'أفكار ودورات لوقت لاحق. لا تشغل بالك بها الآن.'},
+  ref:     {t:'مرجع', c:'var(--mut)', hint:'روابط ومعلومات للحفظ، بلا مهمة.'}
+};
+let gtdTab = ls('mashari3-gtdtab', 'inbox');
+const normGtd = g => ({id:String(g.id || uid()), title:String(g.title || g.url || 'بدون عنوان').trim().slice(0, 300), url:/^https?:\/\//i.test(String(g.url || '').trim()) ? String(g.url).trim() : '',
+  summary:String(g.summary || '').trim(), why:String(g.why || '').trim(), list:GLIST[g.list] ? g.list : 'inbox', pid:g.pid || null,
+  time:String(g.time || '').trim(), waiting:String(g.waiting || '').trim(), done:!!g.done, doneAt:g.doneAt || null, createdAt:g.createdAt || now()});
+function saveGtd(g){ if(!isOwner()) return; if(!S.gtd.includes(g)) S.gtd.push(g); store.save('gtd', plain(g)).catch(failSave); render(); }
+function removeGtd(g){ if(!isOwner()) return; S.gtd = S.gtd.filter(x => x !== g); store.remove('gtd', g.id).catch(failSave); render(); }
+const LIST_ALIASES = [['next', /^(next|الخطوة|خطوة|افعل)/i], ['waiting', /^(wait|في الانتظار|انتظار)/i], ['someday', /^(some|يوم|ربما|لاحق)/i], ['ref', /^(ref|مرجع)/i]];
+const listOf = v => { const s = String(v || '').trim(); for(const [k, re] of LIST_ALIASES) if(re.test(s)) return k; return 'inbox'; };
+const nname = s => String(s || '').replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').toLowerCase().replace(/\s+/g, ' ').trim();
+const projByName = n => { const q = nname(n); if(!q) return null; return S.projects.find(p => nname(p.name) === q) || S.projects.find(p => { const x = nname(p.name); return x.includes(q) || q.includes(x); }) || null; };
+const hostOf = u => { try{ return new URL(u).hostname.replace(/^www\./, ''); }catch(e){ return ''; } };
+// يقبل كتلة JSON من Claude، أو روابط عادية (كل رابط في سطر)
+function parsePaste(txt){
+  const s = String(txt || '').trim(); let arr = null;
+  const a = s.indexOf('['), b = s.lastIndexOf(']');
+  if(a > -1 && b > a){ try{ arr = JSON.parse(s.slice(a, b + 1)); }catch(e){} }
+  if(!Array.isArray(arr)){ const c = s.indexOf('{'), d = s.lastIndexOf('}'); if(c > -1 && d > c){ try{ const o = JSON.parse(s.slice(c, d + 1)); arr = Array.isArray(o.items) ? o.items : Array.isArray(o.gtd) ? o.gtd : [o]; }catch(e){} } }
+  if(Array.isArray(arr)) return arr.filter(x => x && typeof x === 'object' && (x.title || x.url || x.link)).map(x => { const p = projByName(x.project);
+    return normGtd({title:x.title, url:x.url || x.link, summary:x.summary || x.note, why:x.why, list:listOf(x.list), pid:p ? p.id : null, time:x.time, waiting:x.waiting}); });
+  return s.split('\n').map(l => l.trim()).filter(l => l && !/^```/.test(l)).map(l => { const u = (l.match(/https?:\/\/\S+/) || [''])[0], t = l.replace(u, '').replace(/^[-•*\d.)\s]+/, '').trim();
+    return normGtd({title:t || hostOf(u) || u, url:u, list:'inbox'}); });
+}
+function claudePrompt(){
+  const ps = S.projects.filter(p => p.status !== 'done').map(p => `- ${p.name} (${KIND[p.kind].label}، ${STATUS[p.status].label})`).join('\n') || '- لا مشاريع بعد';
+  return `أنت تساعدني في فرز ما أجمعه بطريقة GTD. سأرسل لك روابط ولقطات شاشة.
+
+لكل عنصر:
+1. افتح الرابط أو اقرأ الصورة. إذا لم تستطع فتح رابط فقل ذلك واعتمد على ما يظهر فيه.
+2. اكتب عنواناً قصيراً بالعربية، وملخصاً من سطر أو سطرين، ولماذا قد يهمني.
+3. صنّفه في قائمة واحدة:
+   - next: خطوة تالية، شيء سأفعله فعلاً. اكتب العنوان كفعل واضح (مثلاً: «شاهد الدرس الأول من دورة …») وقدّر الوقت.
+   - waiting: متوقف على شخص آخر، واذكر من.
+   - someday: يوماً ما أو ربما، لوقت لاحق.
+   - ref: مرجع للحفظ فقط، بلا مهمة.
+4. إذا ارتبط بأحد مشاريعي فاكتب اسمه كما هو بالضبط.
+
+مشاريعي الآن:
+${ps}
+
+كن صريحاً معي: إذا كان العنصر لا يخدم مشاريعي الحالية فضعه في someday أو اقترح حذفه، حتى لا أتشتت.
+
+اعرض لي الفرز باختصار أولاً، ثم أعطني في النهاية كتلة كود واحدة بصيغة JSON فقط، بلا أي نص داخلها، هكذا:
+[{"title":"","url":"","summary":"","why":"","list":"next","project":"","time":"","waiting":""}]
+العناصر التي تقترح حذفها لا تضعها في الكتلة.`;
+}
+function copyText(t, okMsg){
+  const fallback = () => openModal(`<h2>انسخ النص</h2><p class="muted">حدّد النص وانسخه.</p><textarea class="inp" rows="12" readonly>${esc(t)}</textarea><div class="mb"><button class="btn ghost" data-act="close-modal">إغلاق</button></div>`);
+  try{ navigator.clipboard.writeText(t).then(() => toast(okMsg), fallback); }catch(e){ fallback(); }
+}
+function openPaste(){
+  openModal(`<h2>لصق من Claude</h2><p class="muted" style="font-size:13px">انسخ الكتلة التي أعطاك Claude والصقها هنا. تقدر أيضاً تلصق روابط عادية، كل رابط في سطر، فتدخل إلى «الوارد».</p>
+    <textarea class="inp" id="gPaste" rows="8" dir="auto" placeholder="الصق هنا"></textarea>
+    <div class="mb"><button class="btn primary" id="gImport">إضافة</button><button class="btn ghost" data-act="close-modal">إلغاء</button></div>`);
+  $('#gImport').onclick = () => {
+    const items = parsePaste($('#gPaste').value);
+    if(!items.length){ toast('لم أجد شيئاً لإضافته'); return; }
+    items.forEach(g => { S.gtd.push(g); store.save('gtd', plain(g)).catch(failSave); });
+    const by = {}; items.forEach(g => by[g.list] = (by[g.list] || 0) + 1);
+    closeModal(); gtdTab = items[0].list; render();
+    toast(`أُضيف ${items.length}: ` + Object.entries(by).map(([k, n]) => `${GLIST[k].t} ${n}`).join('، '));
+  };
+}
+function openGtdEdit(g){
+  const opts = S.projects.filter(p => p.status !== 'done' || p.id === g.pid);
+  openModal(`<h2>تعديل</h2><form id="xForm">
+    <label class="fld"><span>العنوان</span><input class="inp" name="title" value="${esc(g.title)}" required></label>
+    <label class="fld"><span>الرابط</span><input class="inp" name="url" dir="ltr" value="${esc(g.url)}" placeholder="https://"></label>
+    <label class="fld"><span>ملخص</span><textarea class="inp" name="summary" rows="2">${esc(g.summary)}</textarea></label>
+    <label class="fld"><span>لماذا يهمني</span><textarea class="inp" name="why" rows="2">${esc(g.why)}</textarea></label>
+    <div class="f2"><label class="fld"><span>القائمة</span><select class="inp" name="list">${Object.entries(GLIST).map(([k, v]) => `<option value="${k}" ${g.list === k ? 'selected' : ''}>${v.t}</option>`).join('')}</select></label>
+    <label class="fld"><span>المشروع</span><select class="inp" name="pid"><option value="">بدون</option>${opts.map(p => `<option value="${esc(p.id)}" ${g.pid === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>
+    <div class="f2"><label class="fld"><span>الوقت المتوقع</span><input class="inp" name="time" value="${esc(g.time)}" placeholder="مثلاً: 20 دقيقة"></label>
+    <label class="fld"><span>ينتظر من؟</span><input class="inp" name="waiting" value="${esc(g.waiting)}"></label></div>
+    <div class="mb"><button class="btn primary">حفظ</button>${g.pid && byId(g.pid) ? '<button type="button" class="btn" id="xTask">حوّلها مهمة في المشروع</button>' : ''}<button type="button" class="btn ghost danger" id="xDel">حذف</button><button type="button" class="btn ghost" data-act="close-modal">إلغاء</button></div></form>`);
+  const read = f => { Object.assign(g, {title:f.title.value.trim() || g.title, url:/^https?:\/\//i.test(f.url.value.trim()) ? f.url.value.trim() : '', summary:f.summary.value.trim(), why:f.why.value.trim(),
+    list:GLIST[f.list.value] ? f.list.value : g.list, pid:f.pid.value || null, time:f.time.value.trim(), waiting:f.waiting.value.trim()}); };
+  $('#xForm').addEventListener('submit', e => { e.preventDefault(); read(e.target); closeModal(); saveGtd(g); });
+  $('#xDel').onclick = () => { closeModal(); removeGtd(g); };
+  const t = $('#xTask'); if(t) t.onclick = () => { read($('#xForm')); closeModal(); gtdToTask(g); };
+}
+function gtdToTask(g){
+  const p = byId(g.pid); if(!p) return;
+  p.tasks.push({id:uid(), text:g.title, done:false, doneAt:null, createdAt:now()}); persist(p);
+  if(g.url){ g.list = 'ref'; saveGtd(g); } else removeGtd(g);
+  toast(`أُضيفت مهمة إلى «${p.name}»${g.url ? '، وبقي الرابط في «مرجع»' : ''}`);
+}
+function openReview(){
+  const c = k => S.gtd.filter(g => !g.done && g.list === k).length;
+  const steps = [`فرّغ «الوارد» (${c('inbox')}): افرز كل عنصر`, `راجع «الخطوة التالية» (${c('next')}): احذف ما لم يعد مهماً`, `راجع «في الانتظار» (${c('waiting')}): هل تحتاج تذكّر أحداً؟`,
+    `ألقِ نظرة على «يوماً ما» (${c('someday')}): هل حان وقت شيء منها؟`, 'راجع مشاريعك: هل لكل مشروع في مرحلة البناء خطوة تالية واضحة؟'];
+  openModal(`<h2>المراجعة الأسبوعية</h2><p class="muted" style="font-size:13px">ربع ساعة كل أسبوع تبقي كل شيء واضحاً.</p>
+    <div class="picker">${steps.map(t => `<label class="chk"><input type="checkbox"><span>${t}</span></label>`).join('')}</div>
+    <div class="mb"><button class="btn primary" id="rvDone">أنهيت المراجعة</button><button class="btn ghost" data-act="close-modal">لاحقاً</button></div>`);
+  $('#rvDone').onclick = () => { S.meta.lastReview = now(); closeModal(); persistMeta(); toast('أحسنت، كل شيء واضح الآن'); };
+}
+function renderGtd(){
+  setHead('الصندوق', 'روابطك وأفكارك مفرزة على طريقة GTD. لا يراه المنتور.');
+  $('#vTools').innerHTML = '<button class="btn sm" data-act="gprompt">نسخ تعليمات Claude</button><button class="btn sm primary" data-act="gpaste">لصق من Claude</button>';
+  const open = S.gtd.filter(g => !g.done), cnt = k => open.filter(g => g.list === k).length;
+  if(!GLIST[gtdTab]) gtdTab = 'inbox';
+  const lr = S.meta.lastReview, rd = lr ? daysSince(lr) : null;
+  const items = open.filter(g => g.list === gtdTab).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const done = S.gtd.filter(g => g.done && g.list === gtdTab).sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || ''));
+  const row = g => { const p = g.pid ? byId(g.pid) : null, id = esc(g.id), chk = g.list === 'next' || g.list === 'waiting';
+    return `<li class="gitem${g.done ? ' done' : ''}" data-act="xedit" data-id="${id}" tabindex="0">
+      ${chk ? `<input type="checkbox" data-gdone="${id}" ${g.done ? 'checked' : ''} aria-label="${esc(g.title)}">` : `<span class="gdot" style="--c:${GLIST[g.list].c}"></span>`}
+      <div class="gmain"><div class="gtitle">${g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">${esc(g.title)}</a>` : esc(g.title)}</div>
+        ${g.summary ? `<div class="gsum">${esc(g.summary)}</div>` : ''}${g.why && !g.done ? `<div class="gwhy">${esc(g.why)}</div>` : ''}
+        <div class="chips">${p ? `<span class="chip kind k-${p.kind}">${KICON[p.kind]}${esc(p.name)}</span>` : ''}${g.time ? `<span class="chip">${esc(g.time)}</span>` : ''}${g.waiting ? `<span class="chip warn">ينتظر: ${esc(g.waiting)}</span>` : ''}${g.url ? `<span class="chip">${esc(hostOf(g.url))}</span>` : ''}</div>
+        ${g.list === 'inbox' ? `<div class="gsort">${['next', 'waiting', 'someday', 'ref'].map(k => `<button class="btn sm" data-act="xmove" data-id="${id}" data-l="${k}" style="--c:${GLIST[k].c}"><span class="dot" style="--c:${GLIST[k].c}"></span>${GLIST[k].t}</button>`).join('')}<button class="btn sm ghost danger" data-act="xdel" data-id="${id}">حذف</button></div>` : ''}
+      </div>
+      <span class="row-act">${g.list === 'next' && !g.done ? `<button class="icon" data-act="xtoday" data-id="${id}" title="أضفها إلى اليوم" aria-label="أضفها إلى اليوم">☀</button>` : ''}<button class="icon" data-act="xdel" data-id="${id}" title="حذف" aria-label="حذف">×</button></span></li>`; };
+  let body;
+  if(!items.length) body = `<div class="col-empty">${gtdTab === 'inbox' ? 'الوارد فارغ. اضغط «لصق من Claude»، أو اكتب فكرة أو رابطاً في الأعلى.' : 'لا شيء هنا.'}</div>`;
+  else if(gtdTab === 'next'){
+    const groups = {}; items.forEach(g => { const k = g.pid && byId(g.pid) ? g.pid : ''; (groups[k] = groups[k] || []).push(g); });
+    body = Object.keys(groups).sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1)).map(k => { const p = k ? byId(k) : null;
+      return `<h3 class="ggrp">${p ? `${kicon(p.kind)}${esc(p.name)}` : 'عام'} <span class="n">${groups[k].length}</span></h3><ul class="glist">${groups[k].map(row).join('')}</ul>`; }).join('');
+  } else body = `<ul class="glist">${items.map(row).join('')}</ul>`;
+  $('#view').innerHTML = `${rd === null || rd >= 7 ? `<div class="carry"><span>${rd === null ? 'لم تقم بمراجعة أسبوعية بعد.' : `آخر مراجعة أسبوعية كانت منذ ${daysTxt(rd)}.`}</span><button class="btn sm" data-act="greview">ابدأ المراجعة</button></div>` : ''}
+    <form class="qadd-top" data-form="gcap"><input class="inp" data-keep="gcap" name="t" placeholder="فكرة أو رابط سريع؟ اكتبه ثم Enter ليدخل إلى «الوارد»" aria-label="إضافة سريعة"><button class="btn">إضافة</button></form>
+    <div class="ktabs gtabs" role="tablist">${Object.entries(GLIST).map(([k, v]) => `<button role="tab" aria-selected="${gtdTab === k}" class="${gtdTab === k ? 'on' : ''}" data-act="gtab" data-k="${k}" style="--c:${v.c}"><span class="dot" style="--c:${v.c}"></span>${v.t} <span class="n">${cnt(k) || ''}</span></button>`).join('')}</div>
+    <p class="ktab-note">${GLIST[gtdTab].hint}</p>
+    ${body}
+    ${done.length ? `<details class="done-tasks gdone"><summary>المنجزة (${done.length})</summary><ul class="glist">${done.slice(0, 30).map(row).join('')}</ul></details>` : ''}
+    ${rd !== null && rd < 7 ? `<p class="mnote">آخر مراجعة أسبوعية: ${ago(lr)} · <button class="linkbtn" data-act="greview">راجع الآن</button></p>` : ''}`;
+}
+
 /* ================= نظرة المنتور ================= */
 function renderOverview(){
   const act = list('active'), run = list('running');
@@ -767,7 +910,7 @@ function openAccount(){
     <div class="mb">${isOwner() ? '<button class="btn" data-act="new">+ فكرة أو مشروع</button><button class="btn" data-act="settings">الإعدادات</button>' : ''}<button class="btn" data-act="logout">خروج</button><button class="btn ghost" data-act="close-modal">إغلاق</button></div>`);
 }
 function exportJSON(){
-  const blob = new Blob([JSON.stringify({projects:S.projects, habits:S.habits, money:{months:Object.values(S.money.months), goals:S.money.goals}, meta:S.meta}, null, 2)], {type:'application/json'});
+  const blob = new Blob([JSON.stringify({projects:S.projects, habits:S.habits, money:{months:Object.values(S.money.months), goals:S.money.goals}, gtd:S.gtd, meta:S.meta}, null, 2)], {type:'application/json'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `mashari3-backup-${dayStr()}.json`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toast('تم تنزيل النسخة الاحتياطية');
@@ -783,6 +926,7 @@ $('#importFile').addEventListener('change', e => {
       arr.map(norm).forEach(p => { S.projects = S.projects.filter(x => x.id !== p.id); S.projects.push(p); store.save('projects', plain(p)).catch(failSave); });
       (Array.isArray(d.habits) ? d.habits : []).map(normHabit).forEach(h => { S.habits = S.habits.filter(x => x.id !== h.id); S.habits.push(h); store.save('habits', plain(h)).catch(failSave); });
       if(d.meta && Object.keys(d.meta).length){ S.meta = {...S.meta, ...d.meta}; persistMeta(); }
+      (Array.isArray(d.gtd) ? d.gtd : []).map(normGtd).forEach(g => { S.gtd = S.gtd.filter(x => x.id !== g.id); S.gtd.push(g); store.save('gtd', plain(g)).catch(failSave); });
       if(d.money && typeof d.money === 'object'){
         (Array.isArray(d.money.months) ? d.money.months : []).map(normMonth).forEach(m => { S.money.months[m.month] = m; store.save('money', plain(m)).catch(failSave); });
         if(Array.isArray(d.money.goals)){ S.money.goals = d.money.goals.map(normGoal); saveGoals(); }
@@ -795,6 +939,7 @@ $('#importFile').addEventListener('change', e => {
 
 /* ================= الأحداث ================= */
 document.addEventListener('click', async e => {
+  if(e.target.closest('a[target=_blank], input[data-gdone]')) return;
   const v = e.target.closest('[data-view]');
   if(v){ view = v.dataset.view; lsSet('mashari3-view', view); closeModal(); closeDrawer(); render(); window.scrollTo(0, 0); return; }
   const b = e.target.closest('[data-act]');
@@ -834,6 +979,15 @@ document.addEventListener('click', async e => {
       case 'mgo': moneyMonth = b.dataset.k; render(); window.scrollTo(0, 0); break;
       case 'medit': if(isOwner()) openLineEdit(b.dataset.t, b.dataset.id); break;
       case 'mdel': { if(!isOwner()) break; const m = getMonth(moneyMonth || monthKey()), r = listRef(m, b.dataset.t); r.set(r.get().filter(l => l.id !== b.dataset.id)); saveMonth(m); break; }
+      case 'gtab': gtdTab = b.dataset.k; lsSet('mashari3-gtdtab', gtdTab); render(); break;
+      case 'gpaste': if(isOwner()) openPaste(); break;
+      case 'gprompt': copyText(claudePrompt(), 'نُسخت التعليمات. الصقها في أول محادثة جديدة مع Claude، ثم أرسل روابطك.'); break;
+      case 'greview': if(isOwner()) openReview(); break;
+      case 'xedit': { const g = S.gtd.find(x => x.id === b.dataset.id); if(g && isOwner()) openGtdEdit(g); break; }
+      case 'xmove': { const g = S.gtd.find(x => x.id === b.dataset.id); if(g && isOwner()){ g.list = b.dataset.l; saveGtd(g); toast(`نُقلت إلى «${GLIST[g.list].t}»`); } break; }
+      case 'xdel': { const g = S.gtd.find(x => x.id === b.dataset.id); if(g && isOwner()) removeGtd(g); break; }
+      case 'xtoday': { const g = S.gtd.find(x => x.id === b.dataset.id); if(!g || !isOwner()) break;
+        if(getDay(dayStr()).items.some(i => i.gid === g.id)){ toast('موجودة في اليوم'); break; } addTodayItem({text:g.title, gid:g.id}); toast('أُضيفت إلى اليوم'); break; }
       case 'mtab': moneyTab = b.dataset.k; lsSet('mashari3-moneytab', moneyTab); render(); break;
       case 'gadd': { const g = S.money.goals.find(x => x.id === b.dataset.id); if(g && isOwner()) openGoalDeposit(g); break; }
       case 'gedit': { const g = S.money.goals.find(x => x.id === b.dataset.id); if(g && isOwner()) openGoalEdit(g); break; }
@@ -850,6 +1004,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target;
+  if(t.dataset.gdone){ const g = S.gtd.find(x => x.id === t.dataset.gdone); if(g && isOwner()){ g.done = t.checked; g.doneAt = t.checked ? now() : null; saveGtd(g); } return; }
   if(t.dataset.today){ if(!isOwner()) return; toggleToday(t.dataset.today, t.checked); return; }
   if(t.dataset.toggle){
     if(!isOwner()){ t.checked = !t.checked; return; }
@@ -878,6 +1033,7 @@ document.addEventListener('submit', e => {
   if(!text) return;
   if(form === 'idea'){ input.value = ''; const p = norm({id:uid(), name:text, kind:ideaTab, status:'idea'}); S.projects.push(p); persist(p); toast('أُضيفت. افتحها لتكمل الأولوية.'); return; }
   if(form === 'today'){ input.value = ''; addTodayItem({text}); return; }
+  if(form === 'gcap'){ input.value = ''; const u = (text.match(/https?:\/\/\S+/) || [''])[0], t = text.replace(u, '').trim(); saveGtd(normGtd({title:t || hostOf(u) || u, url:u, list:'inbox'})); gtdTab = 'inbox'; render(); return; }
   if(form === 'mline'){
     const t = f.dataset.t, a = +f.a.value;
     if(!(a > 0)){ toast('اكتب المبلغ'); f.a.focus(); return; }

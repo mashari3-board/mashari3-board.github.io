@@ -249,8 +249,29 @@ body.is-mentor .owner-only,body:not(.is-mentor) .mentor-only{display:none!import
 .dr-foot{border-top:1px solid var(--line);padding-top:12px}
 .f2{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
 
-/* ---------- النوع: ربحي / دعوي ---------- */
-.chip.kind{color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);font-weight:600}
+/* ---------- النوع: تكسب / مشروع دعوي ---------- */
+.k-earn{--k:var(--k-earn)}
+.k-dawah{--k:var(--k-dawah)}
+.kic{display:inline-grid;place-items:center;flex:none;width:24px;height:24px;border-radius:7px;color:var(--k);background:color-mix(in srgb,var(--k) 16%,transparent)}
+.kic svg{width:15px;height:15px}
+.chip.kind{display:inline-flex;align-items:center;gap:4px;color:var(--k);background:color-mix(in srgb,var(--k) 15%,transparent);font-weight:600}
+.chip.kind svg,.klegend svg,.from svg,.seg svg{width:12px;height:12px;flex:none}
+.seg svg{vertical-align:-1px}
+.klegend{display:flex;gap:14px;font-size:12.5px;align-items:center;flex-wrap:wrap}
+.klegend span{display:inline-flex;align-items:center;gap:5px;color:var(--k);font-weight:600}
+/* بطاقة المشروع: شريط ولون خفيف حسب النوع */
+.pcard.k-earn,.pcard.k-dawah{box-shadow:inset -4px 0 0 var(--k);background:linear-gradient(270deg,color-mix(in srgb,var(--k) 10%,var(--panel)) 0,var(--panel) 60%);border-color:color-mix(in srgb,var(--k) 28%,var(--line))}
+.pcard.k-earn:hover,.pcard.k-dawah:hover{background:linear-gradient(270deg,color-mix(in srgb,var(--k) 15%,var(--card)) 0,var(--card) 60%);border-color:color-mix(in srgb,var(--k) 45%,var(--line))}
+.pc-top{justify-content:flex-start}
+.pcard.k-earn .pc-pct,.pcard.k-dawah .pc-pct{color:var(--k)}
+.pc-top h3{flex:1}
+.idea-row.k-earn,.idea-row.k-dawah{box-shadow:inset -4px 0 0 var(--k)}
+.ideas.k-earn,.ideas.k-dawah{border-color:color-mix(in srgb,var(--k) 30%,var(--line))}
+.idea-row .rank{background:color-mix(in srgb,var(--k,var(--mut)) 18%,transparent);color:var(--k,var(--mut));font-weight:600}
+.mini-list li.k-earn,.mini-list li.k-dawah{box-shadow:inset -3px 0 0 var(--k)}
+.from.k-earn,.from.k-dawah{display:inline-flex;align-items:center;gap:4px;color:var(--k);background:color-mix(in srgb,var(--k) 13%,transparent)}
+.drawer.k-earn .dr-h,.drawer.k-dawah .dr-h{border-top:4px solid var(--k);background:linear-gradient(180deg,color-mix(in srgb,var(--k) 10%,var(--panel)),var(--panel))}
+.ktabs .kic{width:22px;height:22px}
 .ktabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:10px}
 .ktabs button{display:flex;align-items:center;gap:8px;border:0;background:none;color:var(--mut);padding:10px 14px;cursor:pointer;font-size:14px;font-weight:600;border-bottom:2px solid transparent;margin-bottom:-1px}
 .ktabs button:hover{color:var(--ink)}

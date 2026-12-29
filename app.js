@@ -34,9 +34,15 @@ const STATUS = {
 };
 const WORK = ['active', 'running', 'done'];
 const KIND = {
-  earn:  {label:'ربحي', long:'دين ودنيا', c:'var(--k-earn)'},
-  dawah: {label:'دعوي', long:'دعوة خالصة لله', c:'var(--k-dawah)'}
+  earn:  {label:'تكسب', note:'مشاريع تكسب منها رزقاً حلالاً وتخدم بها دينك.', c:'var(--k-earn)'},
+  dawah: {label:'مشروع دعوي', note:'دعوة لله بلا ربح مادي. تُرتَّب حسب الأثر والنفع.', c:'var(--k-dawah)'}
 };
+// أيقونة لكل نوع: عملة لـ«تكسب»، وهلال لـ«مشروع دعوي»
+const KICON = {
+  earn: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.6v6.8M10 6.2c-.4-.6-1.1-.9-2-.9-1.1 0-1.9.6-1.9 1.4 0 1.9 4 1 4 2.9 0 .8-.8 1.4-2 1.4-.9 0-1.7-.4-2.1-1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+  dawah: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 2.2A6.2 6.2 0 1 0 13.8 11 5 5 0 0 1 10.6 2.2z" fill="currentColor"/><path d="M12.3 4.2l.45 1 1.05.1-.8.7.25 1.05-.95-.55-.95.55.25-1.05-.8-.7 1.05-.1z" fill="currentColor"/></svg>'
+};
+const kicon = k => `<span class="kic k-${k}">${KICON[k]}</span>`;
 const CRIT = {
   impact: {label:'العائد إذا نجح', w:35, opts:{5:'دخل شهري مستمر أو تحوّل كبير', 4:'دخل مباشر أو زبناء', 3:'مهارة مطلوبة أو ملف أعمال', 2:'فائدة شخصية', 1:'تجربة فقط'}},
   speed:  {label:'أول نتيجة بعد',  w:30, opts:{5:'أقل من أسبوعين', 4:'2 إلى 4 أسابيع', 3:'1 إلى 3 أشهر', 2:'3 إلى 6 أشهر', 1:'أكثر من 6 أشهر'}},
@@ -108,7 +114,8 @@ function list(st, kind){
   if(st === 'running') return a.sort((x, y) => adherence(x) - adherence(y));
   return a.sort((x, y) => (y.doneAt || '').localeCompare(x.doneAt || ''));
 }
-const kindChip = p => `<span class="chip kind" style="--c:${KIND[p.kind].c}">${KIND[p.kind].label}</span>`;
+const kindChip = p => `<span class="chip kind k-${p.kind}">${KICON[p.kind]}${KIND[p.kind].label}</span>`;
+const kindLegend = () => `<div class="klegend">${Object.entries(KIND).map(([k, v]) => `<span class="k-${k}">${KICON[k]}${v.label}</span>`).join('')}</div>`;
 
 /* ================= التخزين ================= */
 function makeLocalStore(){
@@ -269,7 +276,7 @@ function renderToday(){
   const items = todayItems(), done = items.filter(x => x.done).length, carry = carryCandidate();
   const row = it => `<li class="${it.done ? 'done' : ''}">
       <input type="checkbox" data-today="${esc(it.id)}" ${it.done ? 'checked' : ''} aria-label="${esc(it.text)}">
-      <span>${esc(it.text)}${it.p ? ` <small class="from" data-open="${esc(it.p.id)}">${esc(it.p.name)}${it.r ? ' · متابعة' : ''}</small>` : ''}${it.lost ? ' <small class="muted">(حُذفت من المشروع)</small>' : ''}</span>
+      <span>${esc(it.text)}${it.p ? ` <small class="from k-${it.p.kind}" data-open="${esc(it.p.id)}">${KICON[it.p.kind]}${esc(it.p.name)}${it.r ? ' · متابعة' : ''}</small>` : ''}${it.lost ? ' <small class="muted">(حُذفت من المشروع)</small>' : ''}</span>
       <span class="row-act"><button class="icon" data-act="tdel" data-i="${esc(it.id)}" title="أزلها من اليوم" aria-label="أزلها من اليوم">×</button></span></li>`;
   $('#view').innerHTML = `<div class="day">
     <form class="qadd-top" data-form="today"><input class="inp" data-keep="tadd" name="t" placeholder="ماذا ستعمل اليوم؟ اكتب مهمة ثم Enter" aria-label="مهمة لليوم"><button class="btn primary">إضافة</button></form>
@@ -319,7 +326,7 @@ function pcard(p){
   let body = '', chips = kindChip(p);
   if(st === 'active'){
     const pr = progress(p), nd = p.tasks.filter(t => t.done).length, nx = p.tasks.find(t => !t.done), wk = doneThisWeek(p);
-    body = `<div class="pc-prog"><span class="pc-pct">${pr}%</span>${bar(pr)}</div>
+    body = `<div class="pc-prog"><span class="pc-pct">${pr}%</span>${bar(pr, 'var(--k)')}</div>
       <div class="pc-meta">${nd} من ${p.tasks.length} مهمة${wk ? ` · ${wk} هذا الأسبوع` : ''} · آخر نشاط ${ago(p.updatedAt)}</div>
       ${owner && nx ? `<div class="pc-next"><small>التالي</small>${esc(nx.text)}</div>` : ''}
       ${!owner && p.doneDef ? `<div class="pc-goal"><small>الهدف</small>${esc(p.doneDef)}</div>` : ''}`;
@@ -327,19 +334,19 @@ function pcard(p){
   }
   if(st === 'running'){
     const a = adherence(p), due = p.routines.filter(r => countNow(r) < r.times).length, l = lastFollow(p);
-    body = p.routines.length ? `<div class="pc-prog"><span class="pc-pct" style="color:var(--s-running)">${a}%</span>${bar(a, 'var(--s-running)')}</div>
+    body = p.routines.length ? `<div class="pc-prog"><span class="pc-pct">${a}%</span>${bar(a, 'var(--k)')}</div>
       <div class="pc-meta">التزام المتابعة الآن · ${due ? `${due} مستحقة` : 'مكتملة'}${l ? ` · آخر متابعة ${ago(l)}` : ''}</div>`
       : `<div class="pc-meta">لم تُضف مهام المتابعة بعد</div>`;
     if(p.routines.length && (!l || daysSince(l) >= 7)) chips += '<span class="chip warn">متابعة متأخرة</span>';
   }
   if(p.deadline && st !== 'done'){ const late = new Date(p.deadline + 'T23:59:59') < new Date(); chips += `<span class="chip ${late ? 'red' : ''}">${late ? 'تجاوز الموعد' : 'الموعد ' + fmtShort(p.deadline)}</span>`; }
-  return `<article class="pcard" data-open="${id}" tabindex="0" role="button" aria-label="افتح ${esc(p.name)}">
-    <div class="pc-top"><h3>${esc(p.name)}</h3></div>${body}<div class="chips">${chips}</div></article>`;
+  return `<article class="pcard k-${p.kind}" data-open="${id}" tabindex="0" role="button" aria-label="افتح ${esc(p.name)}، ${KIND[p.kind].label}">
+    <div class="pc-top">${kicon(p.kind)}<h3>${esc(p.name)}</h3></div>${body}<div class="chips">${chips}</div></article>`;
 }
 function doneBlock(){
   const d = list('done'); if(!d.length) return '';
   return `<details class="done-sec"><summary><span class="dot" style="--c:var(--s-done)"></span>منجزة <span class="n">${d.length}</span></summary>
-    <ul class="mini-list">${d.map(p => `<li data-open="${esc(p.id)}"><span>${esc(p.name)}</span>${kindChip(p)}<span class="muted">${p.doneAt ? fmt(p.doneAt) : ''}</span></li>`).join('')}</ul></details>`;
+    <ul class="mini-list">${d.map(p => `<li class="k-${p.kind}" data-open="${esc(p.id)}"><span>${esc(p.name)}</span>${kindChip(p)}<span class="muted">${p.doneAt ? fmt(p.doneAt) : ''}</span></li>`).join('')}</ul></details>`;
 }
 const sec = (st, items, extra = '') => `<section class="psec"><h2><span class="dot" style="--c:${STATUS[st].c}"></span>${STATUS[st].label} ${extra}</h2>
   ${items.length ? `<div class="pgrid">${items.map(pcard).join('')}</div>` : `<div class="col-empty">${st === 'active' ? 'لا شيء في مرحلة البناء. ابدأ فكرة من صفحة «الأفكار».' : 'لا مشاريع في المتابعة بعد.'}</div>`}</section>`;
@@ -348,27 +355,27 @@ const firstRun = () => `<div class="empty-state"><h2>ابدأ بتسجيل أف�
 /* ================= مشاريعي ================= */
 function renderProjects(){
   const act = list('active'), run = list('running'), max = S.meta.maxActive;
-  setHead('مشاريعي', 'ما تعمل عليه الآن. اضغط على أي مشروع لتفاصيله.');
+  setHead('مشاريعي', 'ما تعمل عليه الآن. اضغط على أي مشروع لتفاصيله.'); $('#vTools').innerHTML = kindLegend();
   if(!act.length && !run.length && !list('done').length){ $('#view').innerHTML = S.projects.length ? `<div class="empty-state"><h2>لا يوجد مشروع تعمل عليه</h2><p>اختر فكرة من صفحة «الأفكار» وابدأ العمل عليها.</p><button class="btn primary" data-view="ideas">افتح الأفكار</button></div>` : firstRun(); return; }
   $('#view').innerHTML = sec('active', act, `<span class="lim ${act.length >= max ? 'full' : ''}" title="الحد الأقصى">${act.length}/${max}</span>`)
     + sec('running', run, `<span class="n">${run.length}</span>`) + doneBlock();
 }
 
-/* ================= الأفكار: ربحية ودعوية ================= */
+/* ================= الأفكار: تكسب، ومشروع دعوي ================= */
 function renderIdeas(){
   const full = list('active').length >= S.meta.maxActive, ideas = list('idea', ideaTab);
   setHead('الأفكار', 'مرتبة حسب الأولوية. لا يراها المنتور.');
-  $('#view').innerHTML = `<div class="ktabs" role="tablist">${Object.entries(KIND).map(([k, v]) => `<button role="tab" aria-selected="${ideaTab === k}" class="${ideaTab === k ? 'on' : ''}" data-act="itab" data-k="${k}" style="--c:${v.c}"><span class="dot" style="--c:${v.c}"></span>${k === 'earn' ? 'دين ودنيا' : 'دعوية'} <span class="n">${list('idea', k).length}</span></button>`).join('')}</div>
-    <p class="ktab-note">${ideaTab === 'earn' ? 'مشاريع تُكسبك رزقاً حلالاً وتخدم دينك.' : 'دعوة خالصة لله، بلا ربح مادي. تُرتَّب حسب الأثر والنفع.'}</p>
-    <form class="qadd-top" data-form="idea"><input class="inp" data-keep="qadd" name="t" placeholder="فكرة ${ideaTab === 'earn' ? 'ربحية' : 'دعوية'} جديدة؟ اكتب اسمها ثم Enter" aria-label="اسم فكرة جديدة"><button class="btn primary">إضافة</button></form>
+  $('#view').innerHTML = `<div class="ktabs" role="tablist">${Object.entries(KIND).map(([k, v]) => `<button role="tab" aria-selected="${ideaTab === k}" class="${ideaTab === k ? 'on' : ''}" data-act="itab" data-k="${k}" style="--c:${v.c}">${kicon(k)}${v.label} <span class="n">${list('idea', k).length}</span></button>`).join('')}</div>
+    <p class="ktab-note">${KIND[ideaTab].note}</p>
+    <form class="qadd-top" data-form="idea"><input class="inp" data-keep="qadd" name="t" placeholder="${ideaTab === 'earn' ? 'فكرة مشروع يكسب' : 'فكرة مشروع دعوي'}؟ اكتب اسمها ثم Enter" aria-label="اسم فكرة جديدة"><button class="btn primary">إضافة</button></form>
     ${full && ideas.length ? `<p class="note-line">مرحلة البناء ممتلئة (${list('active').length}/${S.meta.maxActive}): أنهِ مشروعاً أو انقله إلى المتابعة قبل أن تبدأ فكرة جديدة.</p>` : ''}
-    ${ideas.length ? `<ol class="ideas">${ideas.map((p, i) => `<li class="idea-row" data-open="${esc(p.id)}" tabindex="0">
+    ${ideas.length ? `<ol class="ideas k-${ideaTab}">${ideas.map((p, i) => `<li class="idea-row k-${p.kind}" data-open="${esc(p.id)}" tabindex="0">
       <span class="rank">${i + 1}</span>
       <div class="ir-main"><b>${esc(p.name)}</b>${p.idea ? `<small>${esc(p.idea)}</small>` : ''}</div>
       <span class="chip score" title="نقطة الأولوية">${score(p)}</span>
       <span class="chip hide-m">${estText(p)}</span>
       <button class="btn sm" data-act="start" data-id="${esc(p.id)}" ${full ? 'disabled title="مرحلة البناء ممتلئة"' : ''}>ابدأ العمل عليها</button>
-    </li>`).join('')}</ol>` : `<div class="col-empty">لا أفكار ${ideaTab === 'earn' ? 'ربحية' : 'دعوية'} بعد. اكتب أول فكرة في الأعلى.</div>`}`;
+    </li>`).join('')}</ol>` : `<div class="col-empty">لا أفكار بعد في «${KIND[ideaTab].label}». اكتب أول فكرة في الأعلى.</div>`}`;
 }
 
 /* ================= العادات ================= */
@@ -419,7 +426,7 @@ function openHabitEdit(h){
 /* ================= نظرة المنتور ================= */
 function renderOverview(){
   const act = list('active'), run = list('running');
-  setHead(S.meta.owner ? `مشاريع ${S.meta.owner}` : 'نظرة عامة', 'التقدم في المشاريع الجارية.');
+  setHead(S.meta.owner ? `مشاريع ${S.meta.owner}` : 'نظرة عامة', 'التقدم في المشاريع الجارية.'); $('#vTools').innerHTML = kindLegend();
   if(!act.length && !run.length && !list('done').length){ $('#view').innerHTML = '<div class="empty-state"><h2>لا مشاريع جارية بعد</h2><p>ستظهر هنا حين يبدأ العمل على مشروع.</p></div>'; return; }
   const work = S.projects.filter(p => WORK.includes(p.status));
   const feed = work.flatMap(p => p.tasks.filter(t => t.done && t.doneAt).map(t => ({p, t:t.text, at:t.doneAt})))
@@ -469,7 +476,7 @@ function renderDrawer(force){
     : (p.idea ? `<p class="desc">${esc(p.idea)}</p>` : '');
 
   const props = [];
-  props.push(`<span>النوع</span>${O ? `<select class="inp" data-f="kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${p.kind === k ? 'selected' : ''}>${v.label}: ${v.long}</option>`).join('')}</select>` : `<span>${KIND[p.kind].label}</span>`}`);
+  props.push(`<span>النوع</span>${O ? `<select class="inp" data-f="kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${p.kind === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>` : `<span>${KIND[p.kind].label}</span>`}`);
   if(st !== 'idea'){
     props.push(`<span>متى ينتهي البناء؟</span>${O ? `<textarea class="inp" rows="1" data-f="doneDef" placeholder="نتيجة يمكن قياسها">${esc(p.doneDef)}</textarea>` : `<span>${esc(p.doneDef) || '—'}</span>`}`);
     if(st !== 'done') props.push(`<span>الموعد النهائي</span>${O ? `<input class="inp" type="date" data-f="deadline" value="${esc(p.deadline)}">` : `<span>${p.deadline ? fmt(p.deadline) : '—'}</span>`}`);
@@ -505,6 +512,7 @@ function renderDrawer(force){
     <div class="prio-grid">${Object.entries(C).map(([k, c]) => `<label><span>${c.label}</span><select class="inp" data-f="${k}">${[5,4,3,2,1].map(n => `<option value="${n}" ${p[k] === n ? 'selected' : ''}>${c.opts[n]}</option>`).join('')}</select></label>`).join('')}</div>
     <p class="muted est">الوقت التقديري ${estText(p)}</p></details>` : '';
 
+  $('#drawer').className = 'drawer open k-' + p.kind;
   $('#drawer').innerHTML = `<header class="dr-h"><span class="dot" style="--c:${STATUS[st].c}"></span>
       <input class="dr-title" data-f="name" value="${esc(p.name)}" ${O ? '' : 'disabled'} aria-label="اسم المشروع">
       <button class="icon" data-act="close-drawer" title="إغلاق" aria-label="إغلاق">×</button></header>
@@ -561,7 +569,7 @@ function confirmBox(msg, ok = 'نعم', danger){
 function openNew(){
   openModal(`<h2>فكرة أو مشروع جديد</h2><form id="newForm">
     <label class="fld"><span>الاسم</span><input class="inp" name="name" required></label>
-    <div class="fld"><span class="lbl">النوع</span><div class="seg">${Object.entries(KIND).map(([k, v]) => `<label><input type="radio" name="kind" value="${k}" ${(view === 'ideas' ? ideaTab : 'earn') === k ? 'checked' : ''}><span>${v.label}: ${v.long}</span></label>`).join('')}</div></div>
+    <div class="fld"><span class="lbl">النوع</span><div class="seg">${Object.entries(KIND).map(([k, v]) => `<label><input type="radio" name="kind" value="${k}" ${(view === 'ideas' ? ideaTab : 'earn') === k ? 'checked' : ''}><span>${KICON[k]} ${v.label}</span></label>`).join('')}</div></div>
     <label class="fld"><span>وصف قصير <span class="muted">(اختياري)</span></span><textarea class="inp" name="idea" rows="2"></textarea></label>
     <label class="fld"><span>أين يذهب؟</span><select class="inp" name="status"><option value="idea">الأفكار</option><option value="active">مشاريعي: مرحلة البناء</option><option value="running">مشاريعي: متابعة وتطوير</option></select></label>
     <div class="mb"><button class="btn primary">إنشاء</button><button type="button" class="btn ghost" data-act="close-modal">إلغاء</button></div></form>`);

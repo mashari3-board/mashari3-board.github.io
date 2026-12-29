@@ -425,22 +425,28 @@ function openHabitEdit(h){
   };
 }
 
-/* ================= المالية: دخل، شارج ثابتة ومتغيرة، توفير، وأهداف ادخار ================= */
+/* ================= المالية: فلوسي (دخل، مصاريف ثابتة ومتغيرة، ادخار) وفلوس المشاريع ================= */
 const monthKey = d => { const x = d ? new Date(d) : new Date(); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}`; };
 const addMonths = (k, n) => { const [y, m] = k.split('-').map(Number); return monthKey(new Date(y, m - 1 + n, 15)); };
 const monthsBetween = (a, b) => { const [ay, am] = a.split('-').map(Number), [by, bm] = b.split('-').map(Number); return (by - ay) * 12 + (bm - am); };
 const monthName = k => { const [y, m] = k.split('-').map(Number); return new Date(y, m - 1, 15).toLocaleDateString('ar-MA', {month:'long', year:'numeric'}); };
 const money = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-US', {maximumFractionDigits:2}) + ' درهم';
-const sumA = a => a.reduce((s, l) => s + (+l.amount || 0), 0);
+const sumA = a => (a || []).reduce((s, l) => s + (+l.amount || 0), 0);
 const normLine = l => ({id:String(l.id || uid()), label:String(l.label || '').trim() || '—', amount:Math.max(0, Math.round((+l.amount || 0) * 100) / 100), date:/^\d{4}-\d\d-\d\d$/.test(l.date || '') ? l.date : null});
-const normMonth = d => ({id:'m-' + d.month, month:d.month, income:(d.income || []).map(normLine), fixed:(d.fixed || []).map(normLine), variable:(d.variable || []).map(normLine)});
+const normPM = v => ({income:(v && v.income || []).map(normLine), expenses:(v && v.expenses || []).map(normLine), draw:(v && v.draw || []).map(normLine)});
+const normMonth = d => ({id:'m-' + d.month, month:d.month, income:(d.income || []).map(normLine), fixed:(d.fixed || []).map(normLine), variable:(d.variable || []).map(normLine),
+  projects:Object.fromEntries(Object.entries(d.projects && typeof d.projects === 'object' ? d.projects : {}).map(([pid, v]) => [pid, normPM(v)]))});
 const normGoal = g => ({id:String(g.id || uid()), name:String(g.name || 'هدف'), target:Math.max(0, +g.target || 0), deadline:/^\d{4}-\d\d$/.test(g.deadline || '') ? g.deadline : '',
   createdAt:g.createdAt || now(), log:(Array.isArray(g.log) ? g.log : []).filter(x => x && isFinite(+x.amount)).map(x => ({id:String(x.id || uid()), at:x.at || now(), amount:+x.amount}))});
 const goalSaved = g => Math.max(0, g.log.reduce((s, x) => s + x.amount, 0));
-// شهر بلا بيانات: الشهر الحالي أو القادم ينقل الدخل والشارج الثابتة من آخر شهر مسجّل
+// ما أخذته من المشاريع لنفسي يدخل في دخلي الشخصي تلقائياً
+const drawsOf = m => Object.entries(m.projects || {}).map(([pid, v]) => ({pid, p:byId(pid), amount:sumA(v.draw)})).filter(x => x.amount > 0);
+const personal = m => { const draws = drawsOf(m).reduce((s, x) => s + x.amount, 0), inc = sumA(m.income) + draws, fix = sumA(m.fixed), vari = sumA(m.variable);
+  return {inc, fix, vari, out:fix + vari, sav:inc - fix - vari, draws}; };
+// شهر بلا بيانات: الشهر الحالي أو القادم ينقل الدخل والمصاريف الثابتة من آخر شهر مسجّل
 function getMonth(k){
   if(S.money.months[k]) return S.money.months[k];
-  const m = {id:'m-' + k, month:k, income:[], fixed:[], variable:[], virtual:true};
+  const m = {id:'m-' + k, month:k, income:[], fixed:[], variable:[], projects:{}, virtual:true};
   if(k >= monthKey()){
     const prev = Object.keys(S.money.months).filter(x => x < k).sort().pop();
     if(prev){ const p = S.money.months[prev]; m.income = p.income.map(l => ({...l})); m.fixed = p.fixed.map(l => ({...l})); m.from = prev; }
@@ -449,31 +455,49 @@ function getMonth(k){
 }
 function saveMonth(m){
   if(!isOwner()) return;
-  const d = {id:'m-' + m.month, month:m.month, income:m.income, fixed:m.fixed, variable:m.variable};
+  const d = {id:'m-' + m.month, month:m.month, income:m.income, fixed:m.fixed, variable:m.variable, projects:m.projects || {}};
   S.money.months[m.month] = normMonth(d);
   store.save('money', plain(d)).catch(failSave); render();
 }
 function saveGoals(){ if(!isOwner()) return; store.save('money', plain({id:'goals', items:S.money.goals})).catch(failSave); render(); }
+// قائمة داخل الشهر: income / fixed / variable، أو p:<pid>:income|expenses|draw لمشروع
+function listRef(m, t){
+  if(!t.startsWith('p:')) return {get:() => m[t], set:v => { m[t] = v; }};
+  const [, pid, key] = t.split(':'); m.projects = m.projects || {};
+  const P = m.projects[pid] = m.projects[pid] || {income:[], expenses:[], draw:[]};
+  return {get:() => P[key], set:v => { P[key] = v; }};
+}
 const MTYPE = {
-  income:   {t:'الدخل', ph:'مثلاً: الأجرة، مبيعات رغايف', c:'var(--s-running)'},
-  fixed:    {t:'الشارج الثابتة', ph:'مثلاً: الكراء، الإنترنت، الماء والضو', c:'var(--k-earn)'},
-  variable: {t:'الشارج المتغيرة', ph:'مثلاً: قضيان، تنقل، خرجة', c:'#e07a5f'}
+  income:    {t:'الدخل', ph:'مثلاً: الراتب', c:'var(--s-running)'},
+  fixed:     {t:'المصاريف الثابتة', ph:'مثلاً: الكراء، الإنترنت، الماء والكهرباء', c:'var(--k-earn)'},
+  variable:  {t:'المصاريف المتغيرة', ph:'مثلاً: ملابس، تنقل، خرجة', c:'#e07a5f', dated:true},
+  pincome:   {t:'مداخيل المشروع', ph:'مثلاً: مبيعات، طلبية', c:'var(--s-running)', dated:true},
+  pexpenses: {t:'مصاريف المشروع', ph:'مثلاً: مواد أولية، تغليف، إشهار', c:'#e07a5f', dated:true},
+  pdraw:     {t:'أخذتُ لنفسي', ph:'مثلاً: أجرتي من المشروع', c:'var(--acc)'}
 };
+const mtypeOf = t => t.startsWith('p:') ? MTYPE['p' + t.split(':')[2]] : MTYPE[t];
+function lineList(m, t, k, extra = ''){
+  const T = mtypeOf(t), arr0 = listRef(m, t).get(), cur = monthKey();
+  const arr = T.dated ? arr0.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')) : arr0;
+  const dDef = k === cur ? dayStr() : `${k}-01`;
+  return `${arr.length || extra ? `<ul class="mlines">${extra}${arr.map(l => `<li data-act="medit" data-t="${t}" data-id="${esc(l.id)}" tabindex="0"><span class="ml">${esc(l.label)}${l.date ? ` <small>${fmtShort(l.date)}</small>` : ''}</span><b>${money(l.amount)}</b><button class="icon" data-act="mdel" data-t="${t}" data-id="${esc(l.id)}" title="حذف" aria-label="حذف ${esc(l.label)}">×</button></li>`).join('')}</ul>` : '<p class="ok-line">لا شيء بعد.</p>'}
+    <form class="maddrow" data-form="mline" data-t="${t}"><input class="inp" name="t" placeholder="${T.ph}" aria-label="الوصف"><input class="inp num" name="a" type="number" min="0" step="0.01" inputmode="decimal" placeholder="المبلغ" aria-label="المبلغ">${T.dated ? `<input class="inp dt" name="d" type="date" value="${dDef}" aria-label="التاريخ">` : ''}<button class="btn sm">إضافة</button></form>`;
+}
+const monthNav = (k, cur) => `<div class="hab-top"><div class="hab-nav"><button class="btn sm" data-act="mweek" data-d="-1" aria-label="الشهر السابق">›</button><b>${monthName(k)}</b><button class="btn sm" data-act="mweek" data-d="1" ${k >= addMonths(cur, 1) ? 'disabled' : ''} aria-label="الشهر التالي">‹</button>${k !== cur ? '<button class="btn sm ghost" data-act="mweek" data-d="0">العودة لهذا الشهر</button>' : ''}</div></div>`;
+let moneyTab = ls('mashari3-moneytab', 'me');
 function renderMoney(){
   const cur = monthKey(), k = moneyMonth = moneyMonth || cur, m = getMonth(k);
-  setHead('المالية', 'دخلك ومصاريفك وتوفيرك كل شهر. لا يراها المنتور.');
-  const inc = sumA(m.income), fix = sumA(m.fixed), vari = sumA(m.variable), sav = inc - fix - vari;
+  setHead('المالية', 'لا يراها المنتور.');
+  const tabs = `<div class="ktabs mtabs" role="tablist">${[['me', 'فلوسي'], ['proj', 'فلوس المشاريع']].map(([id, l]) => `<button role="tab" aria-selected="${moneyTab === id}" class="${moneyTab === id ? 'on' : ''}" data-act="mtab" data-k="${id}" style="--c:${id === 'me' ? 'var(--s-running)' : 'var(--k-earn)'}">${l}</button>`).join('')}</div>`;
+  $('#view').innerHTML = tabs + monthNav(k, cur) + (moneyTab === 'proj' ? moneyProjects(m, k) : moneyMe(m, k, cur));
+}
+function moneyMe(m, k, cur){
+  const {inc, fix, vari, sav} = personal(m);
   const base = Math.max(inc, fix + vari) || 1, w = v => (Math.max(0, v) / base * 100).toFixed(2);
   const toGoals = S.money.goals.reduce((s, g) => s + g.log.filter(x => monthKey(x.at) === k).reduce((a, x) => a + x.amount, 0), 0);
-  const panel = type => {
-    const T = MTYPE[type], arr = type === 'variable' ? m[type].slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')) : m[type];
-    const dDef = k === cur ? dayStr() : `${k}-01`;
-    return `<section class="panel mpanel" style="--c:${T.c}"><h2><span class="dot" style="--c:${T.c}"></span>${T.t}<span class="n msum">${money(sumA(m[type]))}</span></h2>
-      ${arr.length ? `<ul class="mlines">${arr.map(l => `<li data-act="medit" data-t="${type}" data-id="${esc(l.id)}" tabindex="0"><span class="ml">${esc(l.label)}${l.date ? ` <small>${fmtShort(l.date)}</small>` : ''}</span><b>${money(l.amount)}</b><button class="icon" data-act="mdel" data-t="${type}" data-id="${esc(l.id)}" title="حذف" aria-label="حذف ${esc(l.label)}">×</button></li>`).join('')}</ul>` : '<p class="ok-line">لا شيء بعد.</p>'}
-      <form class="maddrow" data-form="mline" data-t="${type}"><input class="inp" name="t" placeholder="${T.ph}" aria-label="الوصف"><input class="inp num" name="a" type="number" min="0" step="0.01" inputmode="decimal" placeholder="المبلغ" aria-label="المبلغ">${type === 'variable' ? `<input class="inp dt" name="d" type="date" value="${dDef}" aria-label="التاريخ">` : ''}<button class="btn sm">إضافة</button></form>
-      ${type === 'fixed' ? '<p class="mnote">تنتقل تلقائياً إلى الشهر الجاي.</p>' : ''}
-    </section>`;
-  };
+  const drawRows = drawsOf(m).map(x => `<li class="derived" data-act="mtab" data-k="proj" tabindex="0"><span class="ml">${x.p ? kicon(x.p.kind) : ''} من ${esc(x.p ? x.p.name : 'مشروع')}</span><b>${money(x.amount)}</b><span class="icon" aria-hidden="true"></span></li>`).join('');
+  const panel = (type, extra = '', total) => { const T = MTYPE[type];
+    return `<section class="panel mpanel" style="--c:${T.c}"><h2><span class="dot" style="--c:${T.c}"></span>${T.t}<span class="n msum">${money(total ?? sumA(m[type]))}</span></h2>${lineList(m, type, k, extra)}</section>`; };
   const goals = S.money.goals.map(g => {
     const saved = goalSaved(g), pct = g.target ? Math.min(100, Math.round(saved / g.target * 100)) : 0, left = Math.max(0, g.target - saved);
     let per = '';
@@ -482,30 +506,66 @@ function renderMoney(){
       ${bar(pct, 'var(--s-running)')}
       <div class="goal-f"><small>${money(saved)} من ${money(g.target)} · ${left ? 'باقي ' + money(left) : 'تمّ الهدف ✓'}${per ? `<br>${per}` : ''}</small><button class="btn sm" data-act="gadd" data-id="${esc(g.id)}">+ أضف مبلغاً</button></div></div>`;
   }).join('');
-  const hist = [...Array(6)].map((_, i) => addMonths(k, -i)).filter(x => S.money.months[x]).map(x => { const mm = S.money.months[x], a = sumA(mm.income), b = sumA(mm.fixed) + sumA(mm.variable);
-    return `<tr data-act="mgo" data-k="${x}" class="${x === k ? 'on' : ''}"><td>${monthName(x)}</td><td>${money(a)}</td><td>${money(b)}</td><td class="${a - b < 0 ? 'neg' : 'pos'}">${money(a - b)}</td></tr>`; });
-  $('#view').innerHTML = `<div class="hab-top"><div class="hab-nav"><button class="btn sm" data-act="mweek" data-d="-1" aria-label="الشهر السابق">›</button><b>${monthName(k)}</b><button class="btn sm" data-act="mweek" data-d="1" ${k >= addMonths(cur, 1) ? 'disabled' : ''} aria-label="الشهر التالي">‹</button>${k !== cur ? '<button class="btn sm ghost" data-act="mweek" data-d="0">العودة لهذا الشهر</button>' : ''}</div></div>
-    ${m.from ? `<p class="note-line mfrom">نقلتُ الدخل والشارج الثابتة من ${monthName(m.from)}. عدّلها إذا تغيّرت.</p>` : ''}
+  // حصيلة السنة: الأشهر المسجّلة من سنة الشهر المعروض
+  const Y = k.slice(0, 4), yKeys = Object.keys(S.money.months).filter(x => x.startsWith(Y) && x <= cur).sort();
+  const yT = yKeys.map(x => personal(S.money.months[x])), n = yT.length;
+  const ySav = yT.reduce((s, t) => s + t.sav, 0), yOut = yT.reduce((s, t) => s + t.out, 0);
+  const allSav = Object.keys(S.money.months).filter(x => x <= cur).reduce((s, x) => s + personal(S.money.months[x]).sav, 0);
+  const hist = yKeys.slice().reverse().map(x => { const t = personal(S.money.months[x]);
+    return `<tr data-act="mgo" data-k="${x}" class="${x === k ? 'on' : ''}"><td>${monthName(x)}</td><td>${money(t.inc)}</td><td>${money(t.out)}</td><td class="${t.sav < 0 ? 'neg' : 'pos'}">${money(t.sav)}</td></tr>`; }).join('');
+  return `${m.from ? `<p class="note-line mfrom">نقلتُ الدخل والمصاريف الثابتة من ${monthName(m.from)}. عدّلها إذا تغيّرت.</p>` : ''}
     <div class="ostats mstats">
       <div class="stat"><b style="color:var(--s-running)">${money(inc)}</b><span>الدخل</span></div>
-      <div class="stat"><b style="color:var(--k-earn)">${money(fix)}</b><span>الشارج الثابتة</span></div>
-      <div class="stat"><b style="color:#e07a5f">${money(vari)}</b><span>الشارج المتغيرة</span></div>
-      <div class="stat ${sav < 0 ? 'neg' : 'pos'}"><b>${money(sav)}</b><span>${sav < 0 ? 'عجز هذا الشهر' : 'التوفير'}${inc ? ` · ${Math.round(sav / inc * 100)}% من الدخل` : ''}</span></div>
+      <div class="stat"><b style="color:var(--k-earn)">${money(fix)}</b><span>المصاريف الثابتة</span></div>
+      <div class="stat"><b style="color:#e07a5f">${money(vari)}</b><span>المصاريف المتغيرة</span></div>
+      <div class="stat ${sav < 0 ? 'neg' : 'pos'}"><b>${money(sav)}</b><span>${sav < 0 ? 'عجز هذا الشهر' : 'الادخار'}${inc ? ` · ${Math.round(sav / inc * 100)}% من الدخل` : ''}</span></div>
     </div>
     ${inc || fix || vari ? `<div class="mbar" role="img" aria-label="توزيع الدخل"><i style="width:${w(fix)}%;background:var(--k-earn)"></i><i style="width:${w(vari)}%;background:#e07a5f"></i><i style="width:${w(sav)}%;background:var(--s-running)"></i></div>
-    <div class="mlegend"><span><i style="background:var(--k-earn)"></i>ثابتة</span><span><i style="background:#e07a5f"></i>متغيرة</span><span><i style="background:var(--s-running)"></i>توفير</span>${toGoals ? `<span class="muted">وضعتَ ${money(toGoals)} في الأهداف هذا الشهر</span>` : ''}</div>` : ''}
-    <div class="mgrid">${panel('income')}${panel('fixed')}${panel('variable')}</div>
+    <div class="mlegend"><span><i style="background:var(--k-earn)"></i>ثابتة</span><span><i style="background:#e07a5f"></i>متغيرة</span><span><i style="background:var(--s-running)"></i>ادخار</span>${toGoals ? `<span class="muted">وضعتَ ${money(toGoals)} في الأهداف هذا الشهر</span>` : ''}</div>` : ''}
+    <div class="mgrid">${panel('income', drawRows, inc)}${panel('fixed')}${panel('variable')}</div>
+    ${n ? `<section class="panel year"><h2>حصيلة ${Y} <span class="n">${n === 1 ? 'شهر واحد مسجّل' : n === 2 ? 'شهران مسجّلان' : `${n} أشهر مسجّلة`}</span></h2>
+      <div class="ystats">
+        <div><b class="${ySav < 0 ? 'neg' : 'pos'}">${money(ySav)}</b><span>ادخار السنة</span></div>
+        <div><b>${money(yOut / n)}</b><span>متوسط المصاريف في الشهر</span></div>
+        <div><b class="${ySav < 0 ? 'neg' : 'pos'}">${money(ySav / n)}</b><span>متوسط الادخار في الشهر</span></div>
+        <div><b class="${allSav < 0 ? 'neg' : 'pos'}">${money(allSav)}</b><span>مجموع ما ادخرتُه</span></div>
+      </div>
+      ${n > 1 ? `<details class="yhist"><summary>تفاصيل الأشهر</summary><div class="hab-wrap plain"><table class="mhist"><thead><tr><th>الشهر</th><th>الدخل</th><th>المصاريف</th><th>الادخار</th></tr></thead><tbody>${hist}</tbody></table></div></details>` : ''}
+    </section>` : ''}
     <section class="panel goals"><h2>أهداف الادخار <span class="n">${S.money.goals.length || ''}</span></h2>
       ${goals || '<p class="ok-line">أضف شيئاً تريد أن تجمع له المال: سيارة، حاسوب، حج، صندوق طوارئ…</p>'}
       <form class="maddrow" data-form="goal"><input class="inp" name="t" placeholder="هدف جديد" aria-label="اسم الهدف"><input class="inp num" name="a" type="number" min="0" step="1" inputmode="decimal" placeholder="المبلغ المطلوب" aria-label="المبلغ المطلوب"><input class="inp dt" name="d" type="month" aria-label="الموعد (اختياري)" title="الموعد (اختياري)"><button class="btn sm">إضافة</button></form>
-    </section>
-    ${hist.length > 1 ? `<section class="panel"><h2>الأشهر الأخيرة</h2><div class="hab-wrap plain"><table class="mhist"><thead><tr><th>الشهر</th><th>الدخل</th><th>المصاريف</th><th>التوفير</th></tr></thead><tbody>${hist.join('')}</tbody></table></div></section>` : ''}`;
+    </section>`;
 }
-function openLineEdit(type, id){
-  const m = getMonth(moneyMonth || monthKey()), l = m[type].find(x => x.id === id); if(!l) return;
-  openModal(`<h2>${MTYPE[type].t}</h2><form id="lForm"><label class="fld"><span>الوصف</span><input class="inp" name="label" value="${esc(l.label)}" required></label>
+// فلوس المشاريع: مداخيل ومصاريف كل مشروع، الربح، ما أخذته لنفسي، والباقي يبقى في المشروع لإعادة استثماره
+function projBalance(pid, upTo){
+  let bal = 0, yProfit = 0; const Y = upTo.slice(0, 4);
+  Object.keys(S.money.months).filter(x => x <= upTo).forEach(x => { const v = (S.money.months[x].projects || {})[pid]; if(!v) return;
+    const pr = sumA(v.income) - sumA(v.expenses); bal += pr - sumA(v.draw); if(x.startsWith(Y)) yProfit += pr; });
+  return {bal, yProfit};
+}
+function moneyProjects(m, k){
+  const withData = new Set(Object.keys(S.money.months).filter(x => x <= k).flatMap(x => Object.keys(S.money.months[x].projects || {})));
+  const ps = S.projects.filter(p => p.kind === 'earn' && (['active', 'running'].includes(p.status) || withData.has(p.id)))
+    .sort((a, b) => (['active', 'running'].includes(b.status) ? 1 : 0) - (['active', 'running'].includes(a.status) ? 1 : 0));
+  if(!ps.length) return '<div class="empty-state slim"><h2>لا مشاريع «تكسب» جارية</h2><p>حين تبدأ العمل على مشروع من نوع «تكسب»، يظهر هنا لتسجّل مداخيله ومصاريفه.</p></div>';
+  const tIn = ps.reduce((s, p) => s + sumA(((m.projects || {})[p.id] || {}).income), 0), tEx = ps.reduce((s, p) => s + sumA(((m.projects || {})[p.id] || {}).expenses), 0);
+  const tDr = ps.reduce((s, p) => s + sumA(((m.projects || {})[p.id] || {}).draw), 0);
+  return `<p class="ktab-note">فلوس المشروع منفصلة عن فلوسك. الربح يبقى في المشروع لتعيد استثماره، وما تأخذه لنفسك فقط يدخل في «فلوسي».</p>
+    ${ps.length > 1 ? `<div class="ostats mstats"><div class="stat"><b style="color:var(--s-running)">${money(tIn)}</b><span>مداخيل المشاريع</span></div><div class="stat"><b style="color:#e07a5f">${money(tEx)}</b><span>مصاريف المشاريع</span></div><div class="stat ${tIn - tEx < 0 ? 'neg' : 'pos'}"><b>${money(tIn - tEx)}</b><span>الربح هذا الشهر</span></div><div class="stat"><b style="color:var(--acc)">${money(tDr)}</b><span>أخذتُه لنفسي</span></div></div>` : ''}
+    ${ps.map(p => { const v = normPM((m.projects || {})[p.id]), pin = sumA(v.income), pex = sumA(v.expenses), pr = pin - pex, dr = sumA(v.draw), {bal, yProfit} = projBalance(p.id, k);
+      return `<section class="panel pmoney k-${p.kind}"><h2>${kicon(p.kind)}<button class="hname" data-open="${esc(p.id)}">${esc(p.name)}</button><span class="n">${STATUS[p.status].label}</span></h2>
+        <div class="pm-nums"><div><span>المداخيل</span><b style="color:var(--s-running)">${money(pin)}</b></div><div><span>المصاريف</span><b style="color:#e07a5f">${money(pex)}</b></div><div><span>الربح</span><b class="${pr < 0 ? 'neg' : 'pos'}">${money(pr)}</b></div><div><span>أخذتُ لنفسي</span><b style="color:var(--acc)">${money(dr)}</b></div></div>
+        <div class="pm-grid"><div><h3>${MTYPE.pincome.t}</h3>${lineList(m, `p:${p.id}:income`, k)}</div><div><h3>${MTYPE.pexpenses.t}</h3>${lineList(m, `p:${p.id}:expenses`, k)}</div></div>
+        <div class="pm-draw"><h3>${MTYPE.pdraw.t} <small class="muted">يُضاف إلى دخلك في «فلوسي»</small></h3>${lineList(m, `p:${p.id}:draw`, k)}</div>
+        <div class="pm-foot"><span>بقي في المشروع هذا الشهر: <b class="${pr - dr < 0 ? 'neg' : 'pos'}">${money(pr - dr)}</b></span><span>رأس مال المشروع الآن: <b class="${bal < 0 ? 'neg' : 'pos'}">${money(bal)}</b></span><span>ربح ${k.slice(0, 4)}: <b>${money(yProfit)}</b></span></div>
+      </section>`; }).join('')}`;
+}
+function openLineEdit(t, id){
+  const m = getMonth(moneyMonth || monthKey()), T = mtypeOf(t), l = listRef(m, t).get().find(x => x.id === id); if(!l) return;
+  openModal(`<h2>${T.t}</h2><form id="lForm"><label class="fld"><span>الوصف</span><input class="inp" name="label" value="${esc(l.label)}" required></label>
     <div class="f2"><label class="fld"><span>المبلغ (درهم)</span><input class="inp" name="amount" type="number" min="0" step="0.01" inputmode="decimal" value="${l.amount}" required></label>
-    ${type === 'variable' ? `<label class="fld"><span>التاريخ</span><input class="inp" name="date" type="date" value="${esc(l.date || '')}"></label>` : ''}</div>
+    ${T.dated ? `<label class="fld"><span>التاريخ</span><input class="inp" name="date" type="date" value="${esc(l.date || '')}"></label>` : ''}</div>
     <div class="mb"><button class="btn primary">حفظ</button><button type="button" class="btn ghost" data-act="close-modal">إلغاء</button></div></form>`);
   $('#lForm').addEventListener('submit', e => { e.preventDefault(); const f = e.target;
     l.label = f.label.value.trim() || l.label; l.amount = Math.max(0, Math.round((+f.amount.value || 0) * 100) / 100); if(f.date) l.date = f.date.value || l.date;
@@ -773,7 +833,8 @@ document.addEventListener('click', async e => {
       case 'mweek': { const d = +b.dataset.d, cur = monthKey(); moneyMonth = d === 0 ? cur : addMonths(moneyMonth || cur, d); if(moneyMonth > addMonths(cur, 1)) moneyMonth = addMonths(cur, 1); render(); break; }
       case 'mgo': moneyMonth = b.dataset.k; render(); window.scrollTo(0, 0); break;
       case 'medit': if(isOwner()) openLineEdit(b.dataset.t, b.dataset.id); break;
-      case 'mdel': { if(!isOwner()) break; const m = getMonth(moneyMonth || monthKey()); m[b.dataset.t] = m[b.dataset.t].filter(l => l.id !== b.dataset.id); saveMonth(m); break; }
+      case 'mdel': { if(!isOwner()) break; const m = getMonth(moneyMonth || monthKey()), r = listRef(m, b.dataset.t); r.set(r.get().filter(l => l.id !== b.dataset.id)); saveMonth(m); break; }
+      case 'mtab': moneyTab = b.dataset.k; lsSet('mashari3-moneytab', moneyTab); render(); break;
       case 'gadd': { const g = S.money.goals.find(x => x.id === b.dataset.id); if(g && isOwner()) openGoalDeposit(g); break; }
       case 'gedit': { const g = S.money.goals.find(x => x.id === b.dataset.id); if(g && isOwner()) openGoalEdit(g); break; }
       case 'hedit': { const h = S.habits.find(x => x.id === b.dataset.id); if(h && isOwner()) openHabitEdit(h); break; }
@@ -781,7 +842,7 @@ document.addEventListener('click', async e => {
     return;
   }
   const o = e.target.closest('[data-open]');
-  if(o && (o.matches('small.from') || !e.target.closest('input,button,select,textarea,label'))) openDrawer(o.dataset.open);
+  if(o && (o.matches('small.from, .hname[data-open]') || !e.target.closest('input,button,select,textarea,label'))) openDrawer(o.dataset.open);
 });
 document.addEventListener('keydown', e => {
   if(e.key === 'Escape'){ if(!$('#modal').classList.contains('hidden')) closeModal(); else if(openId) closeDrawer(); return; }
@@ -821,7 +882,7 @@ document.addEventListener('submit', e => {
     const t = f.dataset.t, a = +f.a.value;
     if(!(a > 0)){ toast('اكتب المبلغ'); f.a.focus(); return; }
     const m = getMonth(moneyMonth || monthKey());
-    m[t] = [...m[t], {id:uid(), label:text, amount:Math.round(a * 100) / 100, date:t === 'variable' ? (f.d && f.d.value) || dayStr() : null}];
+    const r = listRef(m, t); r.set([...r.get(), {id:uid(), label:text, amount:Math.round(a * 100) / 100, date:mtypeOf(t).dated ? (f.d && f.d.value) || dayStr() : null}]);
     input.value = ''; f.a.value = ''; saveMonth(m);
     const again = $(`form[data-form="mline"][data-t="${t}"] input[name=t]`); if(again) again.focus();
     return;

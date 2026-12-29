@@ -364,6 +364,37 @@ body.is-mentor .owner-only,body:not(.is-mentor) .mentor-only{display:none!import
 .mhist td.pos{color:var(--s-running)}
 .mhist td.neg{color:var(--danger)}
 
+.mtabs{margin-bottom:14px}
+.mlines li.derived{cursor:pointer;color:var(--ink2)}
+.mlines li.derived .ml{display:flex;align-items:center;gap:6px}
+.mlines li.derived .kic{width:20px;height:20px}
+.mlines li.derived .kic svg{width:12px;height:12px}
+.year{margin-bottom:14px}
+.ystats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.ystats div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+.ystats b{display:block;font-size:16px;font-variant-numeric:tabular-nums}
+.ystats span{font-size:12px;color:var(--mut)}
+.ystats b.pos{color:var(--s-running)}
+.ystats b.neg,.pm-nums b.neg,.pm-foot b.neg{color:var(--danger)}
+.pm-nums b.pos,.pm-foot b.pos{color:var(--s-running)}
+.yhist{margin-top:10px}
+.yhist summary{cursor:pointer;font-size:13px;color:var(--ink2)}
+.pmoney{margin-bottom:14px}
+.pmoney>h2{font-size:15px;color:var(--ink)}
+.pmoney>h2 .hname{font-size:15px}
+.pmoney>h2 .n{margin-inline-start:auto}
+.pmoney.k-earn{box-shadow:inset -4px 0 0 var(--k);border-color:color-mix(in srgb,var(--k) 28%,var(--line))}
+.pm-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.pm-nums div{background:var(--card);border-radius:8px;padding:7px 10px}
+.pm-nums span{display:block;font-size:11.5px;color:var(--mut)}
+.pm-nums b{font-variant-numeric:tabular-nums;font-size:14.5px}
+.pm-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.pmoney h3{font-size:13px;font-weight:600;color:var(--ink2);margin:0 0 6px}
+.pmoney h3 small{font-weight:400;font-size:11.5px}
+.pm-draw{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.pm-foot{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:14px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--ink2)}
+.pm-foot b{font-variant-numeric:tabular-nums}
+
 /* ---------- نوافذ ---------- */
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:64px 16px;overflow:auto}
 .modal-box{background:var(--panel);border:1px solid var(--line2);border-radius:14px;width:min(480px,100%);padding:20px 22px}
@@ -398,6 +429,8 @@ body.is-mentor .owner-only,body:not(.is-mentor) .mentor-only{display:none!import
   .hab th.hn,.hab td.hn{min-width:96px;padding-inline:8px}
   .ktabs button{padding:10px 8px}
   .mgrid{grid-template-columns:1fr}
+  .ystats,.pm-nums{grid-template-columns:1fr 1fr}
+  .pm-grid{grid-template-columns:1fr}
   .mstats{grid-template-columns:1fr 1fr}
   .mstats .stat b{font-size:16px}
   .tabbar button{padding:9px 2px;font-size:12.5px}

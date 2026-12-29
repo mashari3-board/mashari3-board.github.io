@@ -97,8 +97,8 @@ const weekAgo = () => Date.now() - 7 * 864e5;
 const doneThisWeek = p => p.tasks.filter(t => t.done && t.doneAt && new Date(t.doneAt) >= weekAgo()).length;
 
 /* ================= الحالة ================= */
-let S = {projects:[], habits:[], days:{}, meta:{...DEF_META}};
-let role = null, openId = null, loaded = false, drawerStale = false, habitWeek = 0;
+let S = {projects:[], habits:[], days:{}, money:{months:{}, goals:[]}, meta:{...DEF_META}};
+let role = null, openId = null, loaded = false, drawerStale = false, habitWeek = 0, moneyMonth = null;
 const ls = (k, d) => { try{ return localStorage.getItem(k) || d; }catch(e){ return d; } };
 const lsSet = (k, v) => { try{ localStorage.setItem(k, v); }catch(e){} };
 let view = ls('mashari3-view', 'today'), ideaTab = ls('mashari3-ideatab', 'earn');
@@ -131,7 +131,7 @@ function makeLocalStore(){
     subscribe(h, mentor){
       const d = read();
       h.projects(mentor ? d.projects.filter(p => WORK.includes(p.status)) : d.projects); h.meta(d.meta || {});
-      if(!mentor){ h.habits(d.habits || []); h.days((d.days || []).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 7)); }
+      if(!mentor){ h.habits(d.habits || []); h.money(d.money || []); h.days((d.days || []).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 7)); }
       return () => {};
     },
     async save(col, doc){ const d = read(); d[col] = (d[col] || []).filter(x => x.id !== doc.id); d[col].push(doc); write(d); },
@@ -157,6 +157,7 @@ function makeFireStore(){
       subs.push(db.doc('meta/settings').onSnapshot(s => h.meta(s.exists ? s.data() : {}), h.error));
       if(!mentor){
         subs.push(db.collection('habits').onSnapshot(s => h.habits(docs(s)), h.error));
+        subs.push(db.collection('money').onSnapshot(s => h.money(docs(s)), h.error));
         subs.push(db.collection('days').orderBy('date', 'desc').limit(7).onSnapshot(s => h.days(docs(s)), h.error));
       }
       return () => subs.forEach(u => u());
@@ -195,11 +196,12 @@ store.onAuth(r => {
   if(!r){ showLogin(); return; }
   if(r === 'unknown'){ store.logout(); showLogin('هذا الحساب غير معرّف في config.js'); return; }
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
-  const allowed = isOwner() ? ['today', 'projects', 'ideas', 'habits'] : ['overview'];
+  const allowed = isOwner() ? ['today', 'projects', 'ideas', 'habits', 'money'] : ['overview'];
   if(!allowed.includes(view)) view = allowed[0];
   unsub = store.subscribe({
     projects: ps => { S.projects = ps.map(norm); loaded = true; render(); },
     meta: m => { S.meta = {...DEF_META, ...m}; render(); },
+    money: ms => { S.money = {months:{}, goals:[]}; ms.forEach(d => { if(d.id === 'goals') S.money.goals = (Array.isArray(d.items) ? d.items : []).map(normGoal); else if(/^\d{4}-\d\d$/.test(d.month || '')) S.money.months[d.month] = normMonth(d); }); render(); },
     habits: hs => { S.habits = hs.map(normHabit).sort((a, b) => a.createdAt.localeCompare(b.createdAt)); render(); },
     days: ds => { const t = S.days[dayStr()]; S.days = {}; ds.map(normDay).forEach(d => S.days[d.id] = d); if(t && !S.days[t.id]) S.days[t.id] = t; render(); },
     error: err => toast('تعذّر الوصول إلى البيانات' + (err && err.code === 'permission-denied' ? ': لا صلاحية' : ''))
@@ -246,7 +248,7 @@ function render(){
   }
   const ae = document.activeElement, keep = ae && ae.dataset && ae.dataset.keep && $('#view').contains(ae) ? {k:ae.dataset.keep, v:ae.value} : null;
   if(!loaded){ setHead('', ''); $('#view').innerHTML = '<p class="muted">جارٍ التحميل…</p>'; }
-  else ({today:renderToday, projects:renderProjects, ideas:renderIdeas, habits:renderHabits, overview:renderOverview}[view] || renderToday)();
+  else ({today:renderToday, projects:renderProjects, ideas:renderIdeas, habits:renderHabits, money:renderMoney, overview:renderOverview}[view] || renderToday)();
   if(keep){ const i = $(`[data-keep="${keep.k}"]`); if(i){ i.value = keep.v; i.focus(); } }
   if(openId) renderDrawer();
 }
@@ -421,6 +423,108 @@ function openHabitEdit(h){
     if(!(await confirmBox(`حذف العادة «${h.name}» وكل سجلّها؟`, 'حذف', true))) return;
     S.habits = S.habits.filter(x => x !== h); store.remove('habits', h.id).catch(failSave); render();
   };
+}
+
+/* ================= المالية: دخل، شارج ثابتة ومتغيرة، توفير، وأهداف ادخار ================= */
+const monthKey = d => { const x = d ? new Date(d) : new Date(); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}`; };
+const addMonths = (k, n) => { const [y, m] = k.split('-').map(Number); return monthKey(new Date(y, m - 1 + n, 15)); };
+const monthsBetween = (a, b) => { const [ay, am] = a.split('-').map(Number), [by, bm] = b.split('-').map(Number); return (by - ay) * 12 + (bm - am); };
+const monthName = k => { const [y, m] = k.split('-').map(Number); return new Date(y, m - 1, 15).toLocaleDateString('ar-MA', {month:'long', year:'numeric'}); };
+const money = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-US', {maximumFractionDigits:2}) + ' درهم';
+const sumA = a => a.reduce((s, l) => s + (+l.amount || 0), 0);
+const normLine = l => ({id:String(l.id || uid()), label:String(l.label || '').trim() || '—', amount:Math.max(0, Math.round((+l.amount || 0) * 100) / 100), date:/^\d{4}-\d\d-\d\d$/.test(l.date || '') ? l.date : null});
+const normMonth = d => ({id:'m-' + d.month, month:d.month, income:(d.income || []).map(normLine), fixed:(d.fixed || []).map(normLine), variable:(d.variable || []).map(normLine)});
+const normGoal = g => ({id:String(g.id || uid()), name:String(g.name || 'هدف'), target:Math.max(0, +g.target || 0), deadline:/^\d{4}-\d\d$/.test(g.deadline || '') ? g.deadline : '',
+  createdAt:g.createdAt || now(), log:(Array.isArray(g.log) ? g.log : []).filter(x => x && isFinite(+x.amount)).map(x => ({id:String(x.id || uid()), at:x.at || now(), amount:+x.amount}))});
+const goalSaved = g => Math.max(0, g.log.reduce((s, x) => s + x.amount, 0));
+// شهر بلا بيانات: الشهر الحالي أو القادم ينقل الدخل والشارج الثابتة من آخر شهر مسجّل
+function getMonth(k){
+  if(S.money.months[k]) return S.money.months[k];
+  const m = {id:'m-' + k, month:k, income:[], fixed:[], variable:[], virtual:true};
+  if(k >= monthKey()){
+    const prev = Object.keys(S.money.months).filter(x => x < k).sort().pop();
+    if(prev){ const p = S.money.months[prev]; m.income = p.income.map(l => ({...l})); m.fixed = p.fixed.map(l => ({...l})); m.from = prev; }
+  }
+  return m;
+}
+function saveMonth(m){
+  if(!isOwner()) return;
+  const d = {id:'m-' + m.month, month:m.month, income:m.income, fixed:m.fixed, variable:m.variable};
+  S.money.months[m.month] = normMonth(d);
+  store.save('money', plain(d)).catch(failSave); render();
+}
+function saveGoals(){ if(!isOwner()) return; store.save('money', plain({id:'goals', items:S.money.goals})).catch(failSave); render(); }
+const MTYPE = {
+  income:   {t:'الدخل', ph:'مثلاً: الأجرة، مبيعات رغايف', c:'var(--s-running)'},
+  fixed:    {t:'الشارج الثابتة', ph:'مثلاً: الكراء، الإنترنت، الماء والضو', c:'var(--k-earn)'},
+  variable: {t:'الشارج المتغيرة', ph:'مثلاً: قضيان، تنقل، خرجة', c:'#e07a5f'}
+};
+function renderMoney(){
+  const cur = monthKey(), k = moneyMonth = moneyMonth || cur, m = getMonth(k);
+  setHead('المالية', 'دخلك ومصاريفك وتوفيرك كل شهر. لا يراها المنتور.');
+  const inc = sumA(m.income), fix = sumA(m.fixed), vari = sumA(m.variable), sav = inc - fix - vari;
+  const base = Math.max(inc, fix + vari) || 1, w = v => (Math.max(0, v) / base * 100).toFixed(2);
+  const toGoals = S.money.goals.reduce((s, g) => s + g.log.filter(x => monthKey(x.at) === k).reduce((a, x) => a + x.amount, 0), 0);
+  const panel = type => {
+    const T = MTYPE[type], arr = type === 'variable' ? m[type].slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')) : m[type];
+    const dDef = k === cur ? dayStr() : `${k}-01`;
+    return `<section class="panel mpanel" style="--c:${T.c}"><h2><span class="dot" style="--c:${T.c}"></span>${T.t}<span class="n msum">${money(sumA(m[type]))}</span></h2>
+      ${arr.length ? `<ul class="mlines">${arr.map(l => `<li data-act="medit" data-t="${type}" data-id="${esc(l.id)}" tabindex="0"><span class="ml">${esc(l.label)}${l.date ? ` <small>${fmtShort(l.date)}</small>` : ''}</span><b>${money(l.amount)}</b><button class="icon" data-act="mdel" data-t="${type}" data-id="${esc(l.id)}" title="حذف" aria-label="حذف ${esc(l.label)}">×</button></li>`).join('')}</ul>` : '<p class="ok-line">لا شيء بعد.</p>'}
+      <form class="maddrow" data-form="mline" data-t="${type}"><input class="inp" name="t" placeholder="${T.ph}" aria-label="الوصف"><input class="inp num" name="a" type="number" min="0" step="0.01" inputmode="decimal" placeholder="المبلغ" aria-label="المبلغ">${type === 'variable' ? `<input class="inp dt" name="d" type="date" value="${dDef}" aria-label="التاريخ">` : ''}<button class="btn sm">إضافة</button></form>
+      ${type === 'fixed' ? '<p class="mnote">تنتقل تلقائياً إلى الشهر الجاي.</p>' : ''}
+    </section>`;
+  };
+  const goals = S.money.goals.map(g => {
+    const saved = goalSaved(g), pct = g.target ? Math.min(100, Math.round(saved / g.target * 100)) : 0, left = Math.max(0, g.target - saved);
+    let per = '';
+    if(g.deadline && left > 0){ const n = monthsBetween(cur, g.deadline) + 1; per = n > 0 ? `خاصك تخزن ${money(Math.ceil(left / n))} في الشهر حتى ${monthName(g.deadline)}` : 'فات الموعد'; }
+    return `<div class="goal"><div class="goal-h"><button class="hname" data-act="gedit" data-id="${esc(g.id)}">${esc(g.name)}</button><span class="gpct">${pct}%</span></div>
+      ${bar(pct, 'var(--s-running)')}
+      <div class="goal-f"><small>${money(saved)} من ${money(g.target)} · ${left ? 'باقي ' + money(left) : 'تمّ الهدف ✓'}${per ? `<br>${per}` : ''}</small><button class="btn sm" data-act="gadd" data-id="${esc(g.id)}">+ أضف مبلغاً</button></div></div>`;
+  }).join('');
+  const hist = [...Array(6)].map((_, i) => addMonths(k, -i)).filter(x => S.money.months[x]).map(x => { const mm = S.money.months[x], a = sumA(mm.income), b = sumA(mm.fixed) + sumA(mm.variable);
+    return `<tr data-act="mgo" data-k="${x}" class="${x === k ? 'on' : ''}"><td>${monthName(x)}</td><td>${money(a)}</td><td>${money(b)}</td><td class="${a - b < 0 ? 'neg' : 'pos'}">${money(a - b)}</td></tr>`; });
+  $('#view').innerHTML = `<div class="hab-top"><div class="hab-nav"><button class="btn sm" data-act="mweek" data-d="-1" aria-label="الشهر السابق">›</button><b>${monthName(k)}</b><button class="btn sm" data-act="mweek" data-d="1" ${k >= addMonths(cur, 1) ? 'disabled' : ''} aria-label="الشهر التالي">‹</button>${k !== cur ? '<button class="btn sm ghost" data-act="mweek" data-d="0">العودة لهذا الشهر</button>' : ''}</div></div>
+    ${m.from ? `<p class="note-line mfrom">نقلتُ الدخل والشارج الثابتة من ${monthName(m.from)}. عدّلها إذا تغيّرت.</p>` : ''}
+    <div class="ostats mstats">
+      <div class="stat"><b style="color:var(--s-running)">${money(inc)}</b><span>الدخل</span></div>
+      <div class="stat"><b style="color:var(--k-earn)">${money(fix)}</b><span>الشارج الثابتة</span></div>
+      <div class="stat"><b style="color:#e07a5f">${money(vari)}</b><span>الشارج المتغيرة</span></div>
+      <div class="stat ${sav < 0 ? 'neg' : 'pos'}"><b>${money(sav)}</b><span>${sav < 0 ? 'عجز هذا الشهر' : 'التوفير'}${inc ? ` · ${Math.round(sav / inc * 100)}% من الدخل` : ''}</span></div>
+    </div>
+    ${inc || fix || vari ? `<div class="mbar" role="img" aria-label="توزيع الدخل"><i style="width:${w(fix)}%;background:var(--k-earn)"></i><i style="width:${w(vari)}%;background:#e07a5f"></i><i style="width:${w(sav)}%;background:var(--s-running)"></i></div>
+    <div class="mlegend"><span><i style="background:var(--k-earn)"></i>ثابتة</span><span><i style="background:#e07a5f"></i>متغيرة</span><span><i style="background:var(--s-running)"></i>توفير</span>${toGoals ? `<span class="muted">وضعتَ ${money(toGoals)} في الأهداف هذا الشهر</span>` : ''}</div>` : ''}
+    <div class="mgrid">${panel('income')}${panel('fixed')}${panel('variable')}</div>
+    <section class="panel goals"><h2>أهداف الادخار <span class="n">${S.money.goals.length || ''}</span></h2>
+      ${goals || '<p class="ok-line">أضف شيئاً تريد أن تجمع له المال: سيارة، حاسوب، حج، صندوق طوارئ…</p>'}
+      <form class="maddrow" data-form="goal"><input class="inp" name="t" placeholder="هدف جديد" aria-label="اسم الهدف"><input class="inp num" name="a" type="number" min="0" step="1" inputmode="decimal" placeholder="المبلغ المطلوب" aria-label="المبلغ المطلوب"><input class="inp dt" name="d" type="month" aria-label="الموعد (اختياري)" title="الموعد (اختياري)"><button class="btn sm">إضافة</button></form>
+    </section>
+    ${hist.length > 1 ? `<section class="panel"><h2>الأشهر الأخيرة</h2><div class="hab-wrap plain"><table class="mhist"><thead><tr><th>الشهر</th><th>الدخل</th><th>المصاريف</th><th>التوفير</th></tr></thead><tbody>${hist.join('')}</tbody></table></div></section>` : ''}`;
+}
+function openLineEdit(type, id){
+  const m = getMonth(moneyMonth || monthKey()), l = m[type].find(x => x.id === id); if(!l) return;
+  openModal(`<h2>${MTYPE[type].t}</h2><form id="lForm"><label class="fld"><span>الوصف</span><input class="inp" name="label" value="${esc(l.label)}" required></label>
+    <div class="f2"><label class="fld"><span>المبلغ (درهم)</span><input class="inp" name="amount" type="number" min="0" step="0.01" inputmode="decimal" value="${l.amount}" required></label>
+    ${type === 'variable' ? `<label class="fld"><span>التاريخ</span><input class="inp" name="date" type="date" value="${esc(l.date || '')}"></label>` : ''}</div>
+    <div class="mb"><button class="btn primary">حفظ</button><button type="button" class="btn ghost" data-act="close-modal">إلغاء</button></div></form>`);
+  $('#lForm').addEventListener('submit', e => { e.preventDefault(); const f = e.target;
+    l.label = f.label.value.trim() || l.label; l.amount = Math.max(0, Math.round((+f.amount.value || 0) * 100) / 100); if(f.date) l.date = f.date.value || l.date;
+    closeModal(); saveMonth(m); });
+}
+function openGoalDeposit(g){
+  openModal(`<h2>${esc(g.name)}</h2><p class="muted">جمعت ${money(goalSaved(g))} من ${money(g.target)}</p><form id="gForm"><label class="fld"><span>المبلغ (درهم)</span><input class="inp" name="amount" type="number" min="0" step="0.01" inputmode="decimal" required></label>
+    <div class="mb"><button class="btn primary" value="add">أضف</button><button type="button" class="btn" id="gTake">سحبت منه</button><button type="button" class="btn ghost" data-act="close-modal">إلغاء</button></div></form>`);
+  const go = sign => { const a = +$('#gForm').amount.value; if(!(a > 0)){ toast('اكتب المبلغ'); return; } g.log.push({id:uid(), at:now(), amount:sign * Math.round(a * 100) / 100}); closeModal(); saveGoals(); };
+  $('#gForm').addEventListener('submit', e => { e.preventDefault(); go(1); });
+  $('#gTake').onclick = () => go(-1);
+}
+function openGoalEdit(g){
+  openModal(`<h2>تعديل الهدف</h2><form id="geForm"><label class="fld"><span>الاسم</span><input class="inp" name="name" value="${esc(g.name)}" required></label>
+    <div class="f2"><label class="fld"><span>المبلغ المطلوب (درهم)</span><input class="inp" name="target" type="number" min="0" step="1" value="${g.target}" required></label>
+    <label class="fld"><span>الموعد <span class="muted">(اختياري)</span></span><input class="inp" name="deadline" type="month" value="${esc(g.deadline)}"></label></div>
+    <div class="mb"><button class="btn primary">حفظ</button><button type="button" class="btn ghost danger" id="geDel">حذف الهدف</button><button type="button" class="btn ghost" data-act="close-modal">إلغاء</button></div></form>`);
+  $('#geForm').addEventListener('submit', e => { e.preventDefault(); const f = e.target; g.name = f.name.value.trim() || g.name; g.target = Math.max(0, +f.target.value || 0); g.deadline = f.deadline.value || ''; closeModal(); saveGoals(); });
+  $('#geDel').onclick = async () => { if(!(await confirmBox(`حذف الهدف «${g.name}»؟`, 'حذف', true))) return; S.money.goals = S.money.goals.filter(x => x !== g); saveGoals(); };
 }
 
 /* ================= نظرة المنتور ================= */
@@ -603,7 +707,7 @@ function openAccount(){
     <div class="mb">${isOwner() ? '<button class="btn" data-act="new">+ فكرة أو مشروع</button><button class="btn" data-act="settings">الإعدادات</button>' : ''}<button class="btn" data-act="logout">خروج</button><button class="btn ghost" data-act="close-modal">إغلاق</button></div>`);
 }
 function exportJSON(){
-  const blob = new Blob([JSON.stringify({projects:S.projects, habits:S.habits, meta:S.meta}, null, 2)], {type:'application/json'});
+  const blob = new Blob([JSON.stringify({projects:S.projects, habits:S.habits, money:{months:Object.values(S.money.months), goals:S.money.goals}, meta:S.meta}, null, 2)], {type:'application/json'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `mashari3-backup-${dayStr()}.json`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toast('تم تنزيل النسخة الاحتياطية');
@@ -619,6 +723,10 @@ $('#importFile').addEventListener('change', e => {
       arr.map(norm).forEach(p => { S.projects = S.projects.filter(x => x.id !== p.id); S.projects.push(p); store.save('projects', plain(p)).catch(failSave); });
       (Array.isArray(d.habits) ? d.habits : []).map(normHabit).forEach(h => { S.habits = S.habits.filter(x => x.id !== h.id); S.habits.push(h); store.save('habits', plain(h)).catch(failSave); });
       if(d.meta && Object.keys(d.meta).length){ S.meta = {...S.meta, ...d.meta}; persistMeta(); }
+      if(d.money && typeof d.money === 'object'){
+        (Array.isArray(d.money.months) ? d.money.months : []).map(normMonth).forEach(m => { S.money.months[m.month] = m; store.save('money', plain(m)).catch(failSave); });
+        if(Array.isArray(d.money.goals)){ S.money.goals = d.money.goals.map(normGoal); saveGoals(); }
+      }
       render(); toast(`تم استيراد ${arr.length} مشروع`);
     }catch(err){ toast('هذا الملف ليس ملف مشاريع صالحاً'); }
   };
@@ -662,6 +770,12 @@ document.addEventListener('click', async e => {
       case 'hweek': { const d = +b.dataset.d; habitWeek = d === 0 ? 0 : Math.min(0, habitWeek + d); render(); break; }
       case 'htoggle': { const h = S.habits.find(x => x.id === b.dataset.id); if(!h || !isOwner()) break; const k = b.dataset.d;
         if(h.log[k]) delete h.log[k]; else h.log[k] = true; saveHabit(h); break; }
+      case 'mweek': { const d = +b.dataset.d, cur = monthKey(); moneyMonth = d === 0 ? cur : addMonths(moneyMonth || cur, d); if(moneyMonth > addMonths(cur, 1)) moneyMonth = addMonths(cur, 1); render(); break; }
+      case 'mgo': moneyMonth = b.dataset.k; render(); window.scrollTo(0, 0); break;
+      case 'medit': if(isOwner()) openLineEdit(b.dataset.t, b.dataset.id); break;
+      case 'mdel': { if(!isOwner()) break; const m = getMonth(moneyMonth || monthKey()); m[b.dataset.t] = m[b.dataset.t].filter(l => l.id !== b.dataset.id); saveMonth(m); break; }
+      case 'gadd': { const g = S.money.goals.find(x => x.id === b.dataset.id); if(g && isOwner()) openGoalDeposit(g); break; }
+      case 'gedit': { const g = S.money.goals.find(x => x.id === b.dataset.id); if(g && isOwner()) openGoalEdit(g); break; }
       case 'hedit': { const h = S.habits.find(x => x.id === b.dataset.id); if(h && isOwner()) openHabitEdit(h); break; }
     }
     return;
@@ -703,6 +817,20 @@ document.addEventListener('submit', e => {
   if(!text) return;
   if(form === 'idea'){ input.value = ''; const p = norm({id:uid(), name:text, kind:ideaTab, status:'idea'}); S.projects.push(p); persist(p); toast('أُضيفت. افتحها لتكمل الأولوية.'); return; }
   if(form === 'today'){ input.value = ''; addTodayItem({text}); return; }
+  if(form === 'mline'){
+    const t = f.dataset.t, a = +f.a.value;
+    if(!(a > 0)){ toast('اكتب المبلغ'); f.a.focus(); return; }
+    const m = getMonth(moneyMonth || monthKey());
+    m[t] = [...m[t], {id:uid(), label:text, amount:Math.round(a * 100) / 100, date:t === 'variable' ? (f.d && f.d.value) || dayStr() : null}];
+    input.value = ''; f.a.value = ''; saveMonth(m);
+    const again = $(`form[data-form="mline"][data-t="${t}"] input[name=t]`); if(again) again.focus();
+    return;
+  }
+  if(form === 'goal'){
+    const a = +f.a.value; if(!(a > 0)){ toast('اكتب المبلغ المطلوب'); f.a.focus(); return; }
+    S.money.goals.push(normGoal({id:uid(), name:text, target:a, deadline:f.d.value, createdAt:now(), log:[]}));
+    input.value = ''; f.a.value = ''; f.d.value = ''; saveGoals(); return;
+  }
   if(form === 'habit'){ input.value = ''; const h = normHabit({id:uid(), name:text, createdAt:now(), log:{}}); S.habits.push(h); saveHabit(h); return; }
   if(form === 'task' || form === 'routine'){
     const p = byId(openId); if(!p) return;

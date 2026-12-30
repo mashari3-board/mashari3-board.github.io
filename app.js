@@ -62,7 +62,7 @@ const c5 = v => { v = Math.round(+v); return v >= 1 && v <= 5 ? v : 3; };
 function norm(p){
   const tasks = (Array.isArray(p.tasks) ? p.tasks : []).map(t => typeof t === 'string' ? {text:t} : t)
     .filter(t => t && String(t.text || '').trim())
-    .map((t, i) => ({id:String(t.id || 't' + i), text:String(t.text).trim(), done:!!t.done, doneAt:t.doneAt || null, createdAt:t.createdAt || null}));
+    .map((t, i) => ({id:String(t.id || 't' + i), text:String(t.text).trim(), url:/^https?:\/\//i.test(t.url || '') ? t.url : '', done:!!t.done, doneAt:t.doneAt || null, createdAt:t.createdAt || null}));
   const routines = (Array.isArray(p.routines) ? p.routines : []).map(r => typeof r === 'string' ? {text:r} : r)
     .filter(r => r && String(r.text || '').trim())
     .map((r, i) => ({id:String(r.id || 'r' + i), text:String(r.text).trim(), freq:['day', 'week', 'month'].includes(r.freq) ? r.freq : 'week',
@@ -72,7 +72,7 @@ function norm(p){
   if(!STATUS[status]) status = 'idea';
   return {
     id:String(p.id || uid()), name:String(p.name || 'بدون اسم'), idea:String(p.idea || ''), doneDef:String(p.doneDef || ''),
-    kind:p.kind === 'dawah' ? 'dawah' : 'earn',
+    kind:p.kind === 'dawah' ? 'dawah' : 'earn', color:/^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '',
     deadline:/^\d{4}-\d\d-\d\d$/.test(p.deadline || '') ? p.deadline : '',
     impact:c5(p.impact), speed:c5(p.speed ?? 3), effort:c5(p.effort ?? 3), cost:c5(p.cost ?? 4),
     status, tasks, routines,
@@ -97,7 +97,7 @@ const weekAgo = () => Date.now() - 7 * 864e5;
 const doneThisWeek = p => p.tasks.filter(t => t.done && t.doneAt && new Date(t.doneAt) >= weekAgo()).length;
 
 /* ================= الحالة ================= */
-let S = {projects:[], habits:[], days:{}, money:{months:{}, goals:[]}, gtd:[], meta:{...DEF_META}};
+let S = {projects:[], habits:[], days:{}, money:{months:{}, goals:[], capital:{}}, gtd:[], meta:{...DEF_META}};
 let role = null, openId = null, loaded = false, drawerStale = false, habitWeek = 0, moneyMonth = null;
 const ls = (k, d) => { try{ return localStorage.getItem(k) || d; }catch(e){ return d; } };
 const lsSet = (k, v) => { try{ localStorage.setItem(k, v); }catch(e){} };
@@ -115,6 +115,17 @@ function list(st, kind){
   return a.sort((x, y) => (y.doneAt || '').localeCompare(x.doneAt || ''));
 }
 const kindChip = p => `<span class="chip kind k-${p.kind}">${KICON[p.kind]}${KIND[p.kind].label}</span>`;
+// لكل مشروع لونه الخاص من عائلة نوعه: ألوان دافئة لـ«تكسب» وباردة للدعوي
+const PAL = {earn:['#e2b552', '#e8894a', '#d9645a', '#b98b5e'], dawah:['#3cc3b0', '#5bbf6a', '#4f9de0', '#62c6e6']};
+function pcolor(p){
+  const pal = PAL[p.kind]; if(pal.includes(p.color)) return p.color;
+  const used = new Set(S.projects.filter(x => x.kind === p.kind && pal.includes(x.color)).map(x => x.color)), free = pal.filter(c => !used.has(c)), pool = free.length ? free : pal;
+  const auto = S.projects.filter(x => x.kind === p.kind && !pal.includes(x.color)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return pool[Math.max(0, auto.indexOf(p)) % pool.length];
+}
+const pk = p => `--k:${pcolor(p)}`;
+const pinitial = p => (p.name.replace(/^\s*(مشروع|برنامج)\s*[:：]?\s*/, '').match(/[\p{L}\p{N}]/u) || ['؟'])[0];
+const pav = p => `<span class="pav" style="${pk(p)}" aria-hidden="true">${esc(pinitial(p))}<i class="k-${p.kind}">${KICON[p.kind]}</i></span>`;
 const kindLegend = () => `<div class="klegend">${Object.entries(KIND).map(([k, v]) => `<span class="k-${k}">${KICON[k]}${v.label}</span>`).join('')}</div>`;
 
 /* ================= التخزين ================= */
@@ -203,7 +214,7 @@ store.onAuth(r => {
     projects: ps => { S.projects = ps.map(norm); loaded = true; render(); },
     meta: m => { S.meta = {...DEF_META, ...m}; render(); },
     gtd: gs => { S.gtd = gs.map(normGtd); render(); },
-    money: ms => { S.money = {months:{}, goals:[]}; ms.forEach(d => { if(d.id === 'goals') S.money.goals = (Array.isArray(d.items) ? d.items : []).map(normGoal); else if(/^\d{4}-\d\d$/.test(d.month || '')) S.money.months[d.month] = normMonth(d); }); render(); },
+    money: ms => { S.money = {months:{}, goals:[], capital:{}}; ms.forEach(d => { if(d.id === 'capital') S.money.capital = d.items && typeof d.items === 'object' ? d.items : {}; else if(d.id === 'goals') S.money.goals = (Array.isArray(d.items) ? d.items : []).map(normGoal); else if(/^\d{4}-\d\d$/.test(d.month || '')) S.money.months[d.month] = normMonth(d); }); render(); },
     habits: hs => { S.habits = hs.map(normHabit).sort((a, b) => a.createdAt.localeCompare(b.createdAt)); render(); },
     days: ds => { const t = S.days[dayStr()]; S.days = {}; ds.map(normDay).forEach(d => S.days[d.id] = d); if(t && !S.days[t.id]) S.days[t.id] = t; render(); },
     error: err => toast('تعذّر الوصول إلى البيانات' + (err && err.code === 'permission-denied' ? ': لا صلاحية' : ''))
@@ -262,9 +273,9 @@ const getDay = k => S.days[k] || {id:k, date:k, items:[]};
 // كل عنصر في اليوم إما مهمة حرة، أو مرتبط بمهمة مشروع، أو بمهمة متابعة متكررة
 function resolveItem(it){
   const p = it.pid ? byId(it.pid) : null;
-  if(p && it.tid){ const t = p.tasks.find(x => x.id === it.tid); if(t) return {...it, text:t.text, done:t.done, p}; }
+  if(p && it.tid){ const t = p.tasks.find(x => x.id === it.tid); if(t) return {...it, text:t.text, url:t.url, done:t.done, p}; }
   if(p && it.rid){ const r = p.routines.find(x => x.id === it.rid); if(r) return {...it, text:r.text, p, r}; }
-  if(it.gid){ const g = S.gtd.find(x => x.id === it.gid); if(g) return {...it, text:g.title, done:g.done, p:null, g}; }
+  if(it.gid){ const g = S.gtd.find(x => x.id === it.gid); if(g) return {...it, text:g.title, url:g.url, done:g.done, p:null, g}; }
   return {...it, p:null, lost:!!(it.tid || it.rid)};
 }
 const todayItems = k => getDay(k || dayStr()).items.map(resolveItem);
@@ -282,7 +293,7 @@ function renderToday(){
   const items = todayItems(), done = items.filter(x => x.done).length, carry = carryCandidate();
   const row = it => `<li class="${it.done ? 'done' : ''}">
       <input type="checkbox" data-today="${esc(it.id)}" ${it.done ? 'checked' : ''} aria-label="${esc(it.text)}">
-      <span>${esc(it.text)}${it.p ? ` <small class="from k-${it.p.kind}" data-open="${esc(it.p.id)}">${KICON[it.p.kind]}${esc(it.p.name)}${it.r ? ' · متابعة' : ''}</small>` : ''}${it.g ? ' <small class="from gfrom">الصندوق</small>' : ''}${it.lost ? ' <small class="muted">(حُذفت من المشروع)</small>' : ''}</span>
+      <span>${esc(it.text)}${it.url ? ` <a class="tlink" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" title="فتح الرابط" aria-label="فتح الرابط">↗</a>` : ''}${it.p ? ` <small class="from k-${it.p.kind}" style="${pk(it.p)}" data-open="${esc(it.p.id)}">${KICON[it.p.kind]}${esc(it.p.name)}${it.r ? ' · متابعة' : ''}</small>` : ''}${it.g ? ' <small class="from gfrom">من الصندوق</small>' : ''}${it.lost ? ' <small class="muted">(حُذفت من المشروع)</small>' : ''}</span>
       <span class="row-act"><button class="icon" data-act="tdel" data-i="${esc(it.id)}" title="أزلها من اليوم" aria-label="أزلها من اليوم">×</button></span></li>`;
   $('#view').innerHTML = `<div class="day">
     <form class="qadd-top" data-form="today"><input class="inp" data-keep="tadd" name="t" placeholder="ماذا ستعمل اليوم؟ اكتب مهمة ثم Enter" aria-label="مهمة لليوم"><button class="btn primary">إضافة</button></form>
@@ -313,8 +324,6 @@ function openPicker(){
     const routs = p.status === 'running' ? p.routines.filter(r => countNow(r) < r.times && !inToday.has(r.id)).map(r => ({p, r})) : [];
     return {p, items:[...tasks, ...routs]};
   }).filter(g => g.items.length);
-  const gn = S.gtd.filter(g => !g.done && g.list === 'next' && !inToday.has(g.id)).map(g => ({g}));
-  if(gn.length) groups.push({p:{name:'الصندوق: الخطوة التالية'}, items:gn});
   if(!groups.length){ toast('لا توجد مهام مفتوحة في مشاريعك. أضف مهام من صفحة المشروع.'); return; }
   let n = 0; const flat = [];
   openModal(`<h2>أضف إلى اليوم من مشاريعي</h2><div class="picker">${groups.map(g => `<div class="grp-h">${esc(g.p.name)}</div>${g.items.map(x => { flat.push(x); const i = n++;
@@ -330,14 +339,25 @@ function openPicker(){
 }
 
 /* ================= بطاقة مشروع ================= */
+// نشاط آخر 4 أسابيع (0 = هذا الأسبوع)، بدل نسبة الإنجاز
+function act4(p){
+  const ws = periodStart('week'), W = 7 * 864e5, c = [0, 0, 0, 0];
+  p.tasks.forEach(t => { if(!t.done || !t.doneAt) return; const ts = new Date(t.doneAt).getTime(); const w = ts >= ws ? 0 : Math.floor((ws - ts) / W) + 1; if(w < 4) c[w]++; });
+  return c;
+}
+function actStrip(p){
+  const c = act4(p);
+  return `<span class="act4" role="img" aria-label="نشاط آخر 4 أسابيع">${[3, 2, 1, 0].map(i => { const n = c[i], l = n === 0 ? 0 : n === 1 ? 1 : n < 4 ? 2 : 3;
+    return `<i data-l="${l}" title="${i === 0 ? 'هذا الأسبوع' : i === 1 ? 'الأسبوع الماضي' : 'قبل ' + weeksTxt(i)}: ${n}"></i>`; }).join('')}</span>`;
+}
 function pcard(p){
   const id = esc(p.id), st = p.status, owner = isOwner();
   let body = '', chips = kindChip(p);
   if(st === 'active'){
-    const pr = progress(p), nd = p.tasks.filter(t => t.done).length, nx = p.tasks.find(t => !t.done), wk = doneThisWeek(p);
-    body = `<div class="pc-prog"><span class="pc-pct">${pr}%</span>${bar(pr, 'var(--k)')}</div>
-      <div class="pc-meta">${nd} من ${p.tasks.length} مهمة${wk ? ` · ${wk} هذا الأسبوع` : ''} · آخر نشاط ${ago(p.updatedAt)}</div>
-      ${owner && nx ? `<div class="pc-next"><small>التالي</small>${esc(nx.text)}</div>` : ''}
+    const nd = p.tasks.filter(t => t.done).length, left = p.tasks.length - nd, nx = p.tasks.find(t => !t.done), wk = act4(p)[0];
+    body = `<div class="pc-act"><div class="pc-cnt"><b>${nd}</b> أنجزت · <b>${left}</b> باقي</div>${actStrip(p)}</div>
+      <div class="pc-meta">${wk ? `${wk} هذا الأسبوع` : 'لا شيء هذا الأسبوع'} · آخر نشاط ${ago(p.updatedAt)}</div>
+      ${owner && nx ? `<div class="pc-next"><small>التالي</small>${esc(nx.text)}</div>` : owner && p.tasks.length ? '<div class="pc-next empty">ما بقات مهام: زيد الخطوة الجاية</div>' : ''}
       ${!owner && p.doneDef ? `<div class="pc-goal"><small>الهدف</small>${esc(p.doneDef)}</div>` : ''}`;
     if(daysSince(p.updatedAt) >= 7) chips += `<span class="chip warn">لا نشاط ${daysTxt(daysSince(p.updatedAt))}</span>`;
   }
@@ -349,13 +369,13 @@ function pcard(p){
     if(p.routines.length && (!l || daysSince(l) >= 7)) chips += '<span class="chip warn">متابعة متأخرة</span>';
   }
   if(p.deadline && st !== 'done'){ const late = new Date(p.deadline + 'T23:59:59') < new Date(); chips += `<span class="chip ${late ? 'red' : ''}">${late ? 'تجاوز الموعد' : 'الموعد ' + fmtShort(p.deadline)}</span>`; }
-  return `<article class="pcard k-${p.kind}" data-open="${id}" tabindex="0" role="button" aria-label="افتح ${esc(p.name)}، ${KIND[p.kind].label}">
-    <div class="pc-top">${kicon(p.kind)}<h3>${esc(p.name)}</h3></div>${body}<div class="chips">${chips}</div></article>`;
+  return `<article class="pcard k-${p.kind}" style="${pk(p)}" data-open="${id}" tabindex="0" role="button" aria-label="افتح ${esc(p.name)}، ${KIND[p.kind].label}">
+    <div class="pc-top">${pav(p)}<h3>${esc(p.name)}</h3></div>${body}<div class="chips">${chips}</div></article>`;
 }
 function doneBlock(){
   const d = list('done'); if(!d.length) return '';
   return `<details class="done-sec"><summary><span class="dot" style="--c:var(--s-done)"></span>منجزة <span class="n">${d.length}</span></summary>
-    <ul class="mini-list">${d.map(p => `<li class="k-${p.kind}" data-open="${esc(p.id)}"><span>${esc(p.name)}</span>${kindChip(p)}<span class="muted">${p.doneAt ? fmt(p.doneAt) : ''}</span></li>`).join('')}</ul></details>`;
+    <ul class="mini-list">${d.map(p => `<li class="k-${p.kind}" style="${pk(p)}" data-open="${esc(p.id)}"><span>${esc(p.name)}</span>${kindChip(p)}<span class="muted">${p.doneAt ? fmt(p.doneAt) : ''}</span></li>`).join('')}</ul></details>`;
 }
 const sec = (st, items, extra = '') => `<section class="psec"><h2><span class="dot" style="--c:${STATUS[st].c}"></span>${STATUS[st].label} ${extra}</h2>
   ${items.length ? `<div class="pgrid">${items.map(pcard).join('')}</div>` : `<div class="col-empty">${st === 'active' ? 'لا شيء في مرحلة البناء. ابدأ فكرة من صفحة «الأفكار».' : 'لا مشاريع في المتابعة بعد.'}</div>`}</section>`;
@@ -378,7 +398,7 @@ function renderIdeas(){
     <p class="ktab-note">${KIND[ideaTab].note}</p>
     <form class="qadd-top" data-form="idea"><input class="inp" data-keep="qadd" name="t" placeholder="${ideaTab === 'earn' ? 'فكرة مشروع يكسب' : 'فكرة مشروع دعوي'}؟ اكتب اسمها ثم Enter" aria-label="اسم فكرة جديدة"><button class="btn primary">إضافة</button></form>
     ${full && ideas.length ? `<p class="note-line">مرحلة البناء ممتلئة (${list('active').length}/${S.meta.maxActive}): أنهِ مشروعاً أو انقله إلى المتابعة قبل أن تبدأ فكرة جديدة.</p>` : ''}
-    ${ideas.length ? `<ol class="ideas k-${ideaTab}">${ideas.map((p, i) => `<li class="idea-row k-${p.kind}" data-open="${esc(p.id)}" tabindex="0">
+    ${ideas.length ? `<ol class="ideas k-${ideaTab}">${ideas.map((p, i) => `<li class="idea-row k-${p.kind}" style="${pk(p)}" data-open="${esc(p.id)}" tabindex="0">
       <span class="rank">${i + 1}</span>
       <div class="ir-main"><b>${esc(p.name)}</b>${p.idea ? `<small>${esc(p.idea)}</small>` : ''}</div>
       <span class="chip score" title="نقطة الأولوية">${score(p)}</span>
@@ -502,7 +522,7 @@ function moneyMe(m, k, cur){
   const {inc, fix, vari, sav} = personal(m);
   const base = Math.max(inc, fix + vari) || 1, w = v => (Math.max(0, v) / base * 100).toFixed(2);
   const toGoals = S.money.goals.reduce((s, g) => s + g.log.filter(x => monthKey(x.at) === k).reduce((a, x) => a + x.amount, 0), 0);
-  const drawRows = drawsOf(m).map(x => `<li class="derived" data-act="mtab" data-k="proj" tabindex="0"><span class="ml">${x.p ? kicon(x.p.kind) : ''} من ${esc(x.p ? x.p.name : 'مشروع')}</span><b>${money(x.amount)}</b><span class="icon" aria-hidden="true"></span></li>`).join('');
+  const drawRows = drawsOf(m).map(x => `<li class="derived" data-act="mtab" data-k="proj" tabindex="0"><span class="ml">${x.p ? pav(x.p) : ''} من ${esc(x.p ? x.p.name : 'مشروع')}</span><b>${money(x.amount)}</b><span class="icon" aria-hidden="true"></span></li>`).join('');
   const panel = (type, extra = '', total) => { const T = MTYPE[type];
     return `<section class="panel mpanel" style="--c:${T.c}"><h2><span class="dot" style="--c:${T.c}"></span>${T.t}<span class="n msum">${money(total ?? sumA(m[type]))}</span></h2>${lineList(m, type, k, extra)}</section>`; };
   const goals = S.money.goals.map(g => {
@@ -545,11 +565,20 @@ function moneyMe(m, k, cur){
     </section>`;
 }
 // فلوس المشاريع: مداخيل ومصاريف كل مشروع، الربح، ما أخذته لنفسي، والباقي يبقى في المشروع لإعادة استثماره
+// رأس مال المشروع = رأس المال الأولي + الأرباح التي بقيت فيه (الربح ناقص ما أخذته لنفسي)
 function projBalance(pid, upTo){
-  let bal = 0, yProfit = 0; const Y = upTo.slice(0, 4);
+  let bal = 0, yProfit = 0, yDraw = 0; const Y = upTo.slice(0, 4);
   Object.keys(S.money.months).filter(x => x <= upTo).forEach(x => { const v = (S.money.months[x].projects || {})[pid]; if(!v) return;
-    const pr = sumA(v.income) - sumA(v.expenses); bal += pr - sumA(v.draw); if(x.startsWith(Y)) yProfit += pr; });
-  return {bal, yProfit};
+    const pr = sumA(v.income) - sumA(v.expenses), dr = sumA(v.draw); bal += pr - dr; if(x.startsWith(Y)){ yProfit += pr; yDraw += dr; } });
+  const cap0 = +(S.money.capital || {})[pid] || 0;
+  return {bal, yProfit, yDraw, cap0, capital:cap0 + bal};
+}
+function openCapital(p){
+  const cur = +(S.money.capital || {})[p.id] || 0;
+  openModal(`<h2>رأس المال الأولي</h2><p class="muted" style="font-size:13px">شحال حطّيتي في «${esc(p.name)}» من فلوسك فالبداية؟</p><form id="capForm"><label class="fld"><span>المبلغ (درهم)</span><input class="inp" name="a" type="number" min="0" step="1" inputmode="decimal" value="${cur || ''}"></label>
+    <div class="mb"><button class="btn primary">حفظ</button><button type="button" class="btn ghost" data-act="close-modal">إلغاء</button></div></form>`);
+  $('#capForm').addEventListener('submit', e => { e.preventDefault(); S.money.capital = {...(S.money.capital || {}), [p.id]:Math.max(0, +e.target.a.value || 0)}; closeModal();
+    store.save('money', plain({id:'capital', items:S.money.capital})).catch(failSave); render(); });
 }
 function moneyProjects(m, k){
   const withData = new Set(Object.keys(S.money.months).filter(x => x <= k).flatMap(x => Object.keys(S.money.months[x].projects || {})));
@@ -560,12 +589,16 @@ function moneyProjects(m, k){
   const tDr = ps.reduce((s, p) => s + sumA(((m.projects || {})[p.id] || {}).draw), 0);
   return `<p class="ktab-note">فلوس المشروع منفصلة عن فلوسك. الربح يبقى في المشروع لتعيد استثماره، وما تأخذه لنفسك فقط يدخل في «فلوسي».</p>
     ${ps.length > 1 ? `<div class="ostats mstats"><div class="stat"><b style="color:var(--s-running)">${money(tIn)}</b><span>مداخيل المشاريع</span></div><div class="stat"><b style="color:#e07a5f">${money(tEx)}</b><span>مصاريف المشاريع</span></div><div class="stat ${tIn - tEx < 0 ? 'neg' : 'pos'}"><b>${money(tIn - tEx)}</b><span>الربح هذا الشهر</span></div><div class="stat"><b style="color:var(--acc)">${money(tDr)}</b><span>أخذتُه لنفسي</span></div></div>` : ''}
-    ${ps.map(p => { const v = normPM((m.projects || {})[p.id]), pin = sumA(v.income), pex = sumA(v.expenses), pr = pin - pex, dr = sumA(v.draw), {bal, yProfit} = projBalance(p.id, k);
-      return `<section class="panel pmoney k-${p.kind}"><h2>${kicon(p.kind)}<button class="hname" data-open="${esc(p.id)}">${esc(p.name)}</button><span class="n">${STATUS[p.status].label}</span></h2>
+    ${ps.map(p => { const v = normPM((m.projects || {})[p.id]), pin = sumA(v.income), pex = sumA(v.expenses), pr = pin - pex, dr = sumA(v.draw), B = projBalance(p.id, k), Y = k.slice(0, 4);
+      return `<section class="panel pmoney k-${p.kind}" style="${pk(p)}"><h2>${pav(p)}<button class="hname" data-open="${esc(p.id)}">${esc(p.name)}</button><span class="n">${STATUS[p.status].label}</span></h2>
         <div class="pm-nums"><div><span>المداخيل</span><b style="color:var(--s-running)">${money(pin)}</b></div><div><span>المصاريف</span><b style="color:#e07a5f">${money(pex)}</b></div><div><span>الربح</span><b class="${pr < 0 ? 'neg' : 'pos'}">${money(pr)}</b></div><div><span>أخذتُ لنفسي</span><b style="color:var(--acc)">${money(dr)}</b></div></div>
         <div class="pm-grid"><div><h3>${MTYPE.pincome.t}</h3>${lineList(m, `p:${p.id}:income`, k)}</div><div><h3>${MTYPE.pexpenses.t}</h3>${lineList(m, `p:${p.id}:expenses`, k)}</div></div>
         <div class="pm-draw"><h3>${MTYPE.pdraw.t} <small class="muted">يُضاف إلى دخلك في «فلوسي»</small></h3>${lineList(m, `p:${p.id}:draw`, k)}</div>
-        <div class="pm-foot"><span>بقي في المشروع هذا الشهر: <b class="${pr - dr < 0 ? 'neg' : 'pos'}">${money(pr - dr)}</b></span><span>رأس مال المشروع الآن: <b class="${bal < 0 ? 'neg' : 'pos'}">${money(bal)}</b></span><span>ربح ${k.slice(0, 4)}: <b>${money(yProfit)}</b></span></div>
+        <div class="pm-foot"><span>بقي في المشروع هذا الشهر: <b class="${pr - dr < 0 ? 'neg' : 'pos'}">${money(pr - dr)}</b></span></div>
+        <div class="pm-year"><h3>حصيلة ${Y}</h3>
+          <div class="pm-nums"><div><span>أرباح السنة</span><b class="${B.yProfit < 0 ? 'neg' : 'pos'}">${money(B.yProfit)}</b></div><div><span>أخذتُ لنفسي هذه السنة</span><b style="color:var(--acc)">${money(B.yDraw)}</b></div><div><span>بقي في المشروع هذه السنة</span><b class="${B.yProfit - B.yDraw < 0 ? 'neg' : 'pos'}">${money(B.yProfit - B.yDraw)}</b></div><div class="cap"><span>رأس مال المشروع الآن</span><b>${money(B.capital)}</b></div></div>
+          <p class="mnote">رأس المال = رأس المال الأولي (${money(B.cap0)}) + الأرباح اللي بقات فالمشروع. <button class="linkbtn" data-act="pcap" data-id="${esc(p.id)}">${B.cap0 ? 'تعديل رأس المال الأولي' : 'أضف رأس المال الأولي'}</button></p>
+        </div>
       </section>`; }).join('')}`;
 }
 function openLineEdit(t, id){
@@ -594,140 +627,50 @@ function openGoalEdit(g){
   $('#geDel').onclick = async () => { if(!(await confirmBox(`حذف الهدف «${g.name}»؟`, 'حذف', true))) return; S.money.goals = S.money.goals.filter(x => x !== g); saveGoals(); };
 }
 
-/* ================= الصندوق: نظام GTD (الوارد، الخطوة التالية، في الانتظار، يوماً ما، مرجع) ================= */
-const GLIST = {
-  inbox:   {t:'الوارد', c:'var(--acc)', hint:'كل جديد يدخل هنا. افرز كل عنصر: شيء تفعله، أم تنتظره، أم لاحقاً، أم للحفظ فقط؟'},
-  next:    {t:'الخطوة التالية', c:'var(--s-active)', hint:'أشياء تقدر تفعلها الآن، مرتبة حسب المشروع.'},
-  waiting: {t:'في الانتظار', c:'var(--s-paused)', hint:'متوقفة على شخص آخر. تابعها في المراجعة الأسبوعية.'},
-  someday: {t:'يوماً ما', c:'var(--s-done)', hint:'أفكار ودورات لوقت لاحق. لا تشغل بالك بها الآن.'},
-  ref:     {t:'مرجع', c:'var(--mut)', hint:'روابط ومعلومات للحفظ، بلا مهمة.'}
-};
+/* ================= الصندوق: روابط محفوظة بشكل بسيط (جديد / من بعد) ================= */
+const GLIST = {inbox:{t:'جديد'}, later:{t:'من بعد'}};
 let gtdTab = ls('mashari3-gtdtab', 'inbox');
+// البيانات القديمة: next ⇐ جديد، وباقي القوائم ⇐ من بعد
+const glist = l => !l || l === 'inbox' || l === 'next' ? 'inbox' : l === 'doing' ? 'doing' : 'later';
 const normGtd = g => ({id:String(g.id || uid()), title:String(g.title || g.url || 'بدون عنوان').trim().slice(0, 300), url:/^https?:\/\//i.test(String(g.url || '').trim()) ? String(g.url).trim() : '',
-  summary:String(g.summary || '').trim(), why:String(g.why || '').trim(), list:GLIST[g.list] ? g.list : 'inbox', pid:g.pid || null,
-  time:String(g.time || '').trim(), waiting:String(g.waiting || '').trim(), done:!!g.done, doneAt:g.doneAt || null, createdAt:g.createdAt || now()});
+  summary:String(g.summary || '').trim(), list:glist(g.list), done:!!g.done, doneAt:g.doneAt || null, createdAt:g.createdAt || now()});
 function saveGtd(g){ if(!isOwner()) return; if(!S.gtd.includes(g)) S.gtd.push(g); store.save('gtd', plain(g)).catch(failSave); render(); }
 function removeGtd(g){ if(!isOwner()) return; S.gtd = S.gtd.filter(x => x !== g); store.remove('gtd', g.id).catch(failSave); render(); }
-const LIST_ALIASES = [['next', /^(next|الخطوة|خطوة|افعل)/i], ['waiting', /^(wait|في الانتظار|انتظار)/i], ['someday', /^(some|يوم|ربما|لاحق)/i], ['ref', /^(ref|مرجع)/i]];
-const listOf = v => { const s = String(v || '').trim(); for(const [k, re] of LIST_ALIASES) if(re.test(s)) return k; return 'inbox'; };
-const nname = s => String(s || '').replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').toLowerCase().replace(/\s+/g, ' ').trim();
-const projByName = n => { const q = nname(n); if(!q) return null; return S.projects.find(p => nname(p.name) === q) || S.projects.find(p => { const x = nname(p.name); return x.includes(q) || q.includes(x); }) || null; };
 const hostOf = u => { try{ return new URL(u).hostname.replace(/^www\./, ''); }catch(e){ return ''; } };
-// يقبل كتلة JSON من Claude، أو روابط عادية (كل رابط في سطر)
+// روابط عادية، كل رابط في سطر (ويقبل أيضاً قائمة JSON إذا أعطاك Claude واحدة)
 function parsePaste(txt){
   const s = String(txt || '').trim(); let arr = null;
   const a = s.indexOf('['), b = s.lastIndexOf(']');
   if(a > -1 && b > a){ try{ arr = JSON.parse(s.slice(a, b + 1)); }catch(e){} }
-  if(!Array.isArray(arr)){ const c = s.indexOf('{'), d = s.lastIndexOf('}'); if(c > -1 && d > c){ try{ const o = JSON.parse(s.slice(c, d + 1)); arr = Array.isArray(o.items) ? o.items : Array.isArray(o.gtd) ? o.gtd : [o]; }catch(e){} } }
-  if(Array.isArray(arr)) return arr.filter(x => x && typeof x === 'object' && (x.title || x.url || x.link)).map(x => { const p = projByName(x.project);
-    return normGtd({title:x.title, url:x.url || x.link, summary:x.summary || x.note, why:x.why, list:listOf(x.list), pid:p ? p.id : null, time:x.time, waiting:x.waiting}); });
+  if(Array.isArray(arr)) return arr.filter(x => x && typeof x === 'object' && (x.title || x.url)).map(x => normGtd({title:x.title, url:x.url, summary:x.summary, list:'inbox'}));
   return s.split('\n').map(l => l.trim()).filter(l => l && !/^```/.test(l)).map(l => { const u = (l.match(/https?:\/\/\S+/) || [''])[0], t = l.replace(u, '').replace(/^[-•*\d.)\s]+/, '').trim();
     return normGtd({title:t || hostOf(u) || u, url:u, list:'inbox'}); });
 }
-function claudePrompt(){
-  const ps = S.projects.filter(p => p.status !== 'done').map(p => `- ${p.name} (${KIND[p.kind].label}، ${STATUS[p.status].label})`).join('\n') || '- لا مشاريع بعد';
-  return `أنت تساعدني في فرز ما أجمعه بطريقة GTD. سأرسل لك روابط ولقطات شاشة.
-
-لكل عنصر:
-1. افتح الرابط أو اقرأ الصورة. إذا لم تستطع فتح رابط فقل ذلك واعتمد على ما يظهر فيه.
-2. اكتب عنواناً قصيراً بالعربية، وملخصاً من سطر أو سطرين، ولماذا قد يهمني.
-3. صنّفه في قائمة واحدة:
-   - next: خطوة تالية، شيء سأفعله فعلاً. اكتب العنوان كفعل واضح (مثلاً: «شاهد الدرس الأول من دورة …») وقدّر الوقت.
-   - waiting: متوقف على شخص آخر، واذكر من.
-   - someday: يوماً ما أو ربما، لوقت لاحق.
-   - ref: مرجع للحفظ فقط، بلا مهمة.
-4. إذا ارتبط بأحد مشاريعي فاكتب اسمه كما هو بالضبط.
-
-مشاريعي الآن:
-${ps}
-
-كن صريحاً معي: إذا كان العنصر لا يخدم مشاريعي الحالية فضعه في someday أو اقترح حذفه، حتى لا أتشتت.
-
-اعرض لي الفرز باختصار أولاً، ثم أعطني في النهاية كتلة كود واحدة بصيغة JSON فقط، بلا أي نص داخلها، هكذا:
-[{"title":"","url":"","summary":"","why":"","list":"next","project":"","time":"","waiting":""}]
-العناصر التي تقترح حذفها لا تضعها في الكتلة.`;
-}
-function copyText(t, okMsg){
-  const fallback = () => openModal(`<h2>انسخ النص</h2><p class="muted">حدّد النص وانسخه.</p><textarea class="inp" rows="12" readonly>${esc(t)}</textarea><div class="mb"><button class="btn ghost" data-act="close-modal">إغلاق</button></div>`);
-  try{ navigator.clipboard.writeText(t).then(() => toast(okMsg), fallback); }catch(e){ fallback(); }
-}
-function openPaste(){
-  openModal(`<h2>لصق من Claude</h2><p class="muted" style="font-size:13px">انسخ الكتلة التي أعطاك Claude والصقها هنا. تقدر أيضاً تلصق روابط عادية، كل رابط في سطر، فتدخل إلى «الوارد».</p>
-    <textarea class="inp" id="gPaste" rows="8" dir="auto" placeholder="الصق هنا"></textarea>
-    <div class="mb"><button class="btn primary" id="gImport">إضافة</button><button class="btn ghost" data-act="close-modal">إلغاء</button></div>`);
-  $('#gImport').onclick = () => {
-    const items = parsePaste($('#gPaste').value);
-    if(!items.length){ toast('لم أجد شيئاً لإضافته'); return; }
-    items.forEach(g => { S.gtd.push(g); store.save('gtd', plain(g)).catch(failSave); });
-    const by = {}; items.forEach(g => by[g.list] = (by[g.list] || 0) + 1);
-    closeModal(); gtdTab = items[0].list; render();
-    toast(`أُضيف ${items.length}: ` + Object.entries(by).map(([k, n]) => `${GLIST[k].t} ${n}`).join('، '));
-  };
-}
-function openGtdEdit(g){
-  const opts = S.projects.filter(p => p.status !== 'done' || p.id === g.pid);
-  openModal(`<h2>تعديل</h2><form id="xForm">
-    <label class="fld"><span>العنوان</span><input class="inp" name="title" value="${esc(g.title)}" required></label>
-    <label class="fld"><span>الرابط</span><input class="inp" name="url" dir="ltr" value="${esc(g.url)}" placeholder="https://"></label>
-    <label class="fld"><span>ملخص</span><textarea class="inp" name="summary" rows="2">${esc(g.summary)}</textarea></label>
-    <label class="fld"><span>لماذا يهمني</span><textarea class="inp" name="why" rows="2">${esc(g.why)}</textarea></label>
-    <div class="f2"><label class="fld"><span>القائمة</span><select class="inp" name="list">${Object.entries(GLIST).map(([k, v]) => `<option value="${k}" ${g.list === k ? 'selected' : ''}>${v.t}</option>`).join('')}</select></label>
-    <label class="fld"><span>المشروع</span><select class="inp" name="pid"><option value="">بدون</option>${opts.map(p => `<option value="${esc(p.id)}" ${g.pid === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>
-    <div class="f2"><label class="fld"><span>الوقت المتوقع</span><input class="inp" name="time" value="${esc(g.time)}" placeholder="مثلاً: 20 دقيقة"></label>
-    <label class="fld"><span>ينتظر من؟</span><input class="inp" name="waiting" value="${esc(g.waiting)}"></label></div>
-    <div class="mb"><button class="btn primary">حفظ</button>${g.pid && byId(g.pid) ? '<button type="button" class="btn" id="xTask">حوّلها مهمة في المشروع</button>' : ''}<button type="button" class="btn ghost danger" id="xDel">حذف</button><button type="button" class="btn ghost" data-act="close-modal">إلغاء</button></div></form>`);
-  const read = f => { Object.assign(g, {title:f.title.value.trim() || g.title, url:/^https?:\/\//i.test(f.url.value.trim()) ? f.url.value.trim() : '', summary:f.summary.value.trim(), why:f.why.value.trim(),
-    list:GLIST[f.list.value] ? f.list.value : g.list, pid:f.pid.value || null, time:f.time.value.trim(), waiting:f.waiting.value.trim()}); };
-  $('#xForm').addEventListener('submit', e => { e.preventDefault(); read(e.target); closeModal(); saveGtd(g); });
-  $('#xDel').onclick = () => { closeModal(); removeGtd(g); };
-  const t = $('#xTask'); if(t) t.onclick = () => { read($('#xForm')); closeModal(); gtdToTask(g); };
-}
-function gtdToTask(g){
-  const p = byId(g.pid); if(!p) return;
-  p.tasks.push({id:uid(), text:g.title, done:false, doneAt:null, createdAt:now()}); persist(p);
-  if(g.url){ g.list = 'ref'; saveGtd(g); } else removeGtd(g);
-  toast(`أُضيفت مهمة إلى «${p.name}»${g.url ? '، وبقي الرابط في «مرجع»' : ''}`);
-}
-function openReview(){
-  const c = k => S.gtd.filter(g => !g.done && g.list === k).length;
-  const steps = [`فرّغ «الوارد» (${c('inbox')}): افرز كل عنصر`, `راجع «الخطوة التالية» (${c('next')}): احذف ما لم يعد مهماً`, `راجع «في الانتظار» (${c('waiting')}): هل تحتاج تذكّر أحداً؟`,
-    `ألقِ نظرة على «يوماً ما» (${c('someday')}): هل حان وقت شيء منها؟`, 'راجع مشاريعك: هل لكل مشروع في مرحلة البناء خطوة تالية واضحة؟'];
-  openModal(`<h2>المراجعة الأسبوعية</h2><p class="muted" style="font-size:13px">ربع ساعة كل أسبوع تبقي كل شيء واضحاً.</p>
-    <div class="picker">${steps.map(t => `<label class="chk"><input type="checkbox"><span>${t}</span></label>`).join('')}</div>
-    <div class="mb"><button class="btn primary" id="rvDone">أنهيت المراجعة</button><button class="btn ghost" data-act="close-modal">لاحقاً</button></div>`);
-  $('#rvDone').onclick = () => { S.meta.lastReview = now(); closeModal(); persistMeta(); toast('أحسنت، كل شيء واضح الآن'); };
+function openDo(g){
+  const ps = [...list('active'), ...list('running')];
+  openModal(`<h2>نديرها</h2><p class="muted" style="font-size:13px">${esc(g.title)}</p>
+    <div class="dochoice"><button class="btn primary wide" id="doToday">☀ أضفها إلى اليوم</button>
+    ${ps.length ? `<p class="muted" style="font-size:12.5px;margin:12px 0 6px">أو اجعلها مهمة في مشروع:</p>${ps.map(p => `<button class="btn wide doproj" data-pid="${esc(p.id)}" style="${pk(p)}">${pav(p)}${esc(p.name)}</button>`).join('')}` : ''}</div>
+    <div class="mb"><button class="btn ghost" data-act="close-modal">إلغاء</button></div>`);
+  $('#doToday').onclick = () => { closeModal(); g.list = 'doing'; saveGtd(g); addTodayItem({text:g.title, gid:g.id}); toast('أُضيفت إلى اليوم'); };
+  $$('#modalBox .doproj').forEach(btn => btn.onclick = () => { const p = byId(btn.dataset.pid); if(!p) return; closeModal();
+    p.tasks.push({id:uid(), text:g.title, url:g.url, done:false, doneAt:null, createdAt:now()}); persist(p); removeGtd(g); toast(`أُضيفت مهمة إلى «${p.name}»`); });
 }
 function renderGtd(){
-  setHead('الصندوق', 'روابطك وأفكارك مفرزة على طريقة GTD. لا يراه المنتور.');
-  $('#vTools').innerHTML = '<button class="btn sm" data-act="gprompt">نسخ تعليمات Claude</button><button class="btn sm primary" data-act="gpaste">لصق من Claude</button>';
-  const open = S.gtd.filter(g => !g.done), cnt = k => open.filter(g => g.list === k).length;
+  setHead('الصندوق', 'الروابط اللي كتحفظ. لا يراه المنتور.');
   if(!GLIST[gtdTab]) gtdTab = 'inbox';
-  const lr = S.meta.lastReview, rd = lr ? daysSince(lr) : null;
+  const open = S.gtd.filter(g => !g.done && GLIST[g.list]), cnt = k => open.filter(g => g.list === k).length;
   const items = open.filter(g => g.list === gtdTab).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const done = S.gtd.filter(g => g.done && g.list === gtdTab).sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || ''));
-  const row = g => { const p = g.pid ? byId(g.pid) : null, id = esc(g.id), chk = g.list === 'next' || g.list === 'waiting';
-    return `<li class="gitem${g.done ? ' done' : ''}" data-act="xedit" data-id="${id}" tabindex="0">
-      ${chk ? `<input type="checkbox" data-gdone="${id}" ${g.done ? 'checked' : ''} aria-label="${esc(g.title)}">` : `<span class="gdot" style="--c:${GLIST[g.list].c}"></span>`}
+  const row = g => { const id = esc(g.id);
+    return `<li class="gitem"><span class="gdot" style="--c:${gtdTab === 'inbox' ? 'var(--acc)' : 'var(--s-done)'}"></span>
       <div class="gmain"><div class="gtitle">${g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener noreferrer">${esc(g.title)}</a>` : esc(g.title)}</div>
-        ${g.summary ? `<div class="gsum">${esc(g.summary)}</div>` : ''}${g.why && !g.done ? `<div class="gwhy">${esc(g.why)}</div>` : ''}
-        <div class="chips">${p ? `<span class="chip kind k-${p.kind}">${KICON[p.kind]}${esc(p.name)}</span>` : ''}${g.time ? `<span class="chip">${esc(g.time)}</span>` : ''}${g.waiting ? `<span class="chip warn">ينتظر: ${esc(g.waiting)}</span>` : ''}${g.url ? `<span class="chip">${esc(hostOf(g.url))}</span>` : ''}</div>
-        ${g.list === 'inbox' ? `<div class="gsort">${['next', 'waiting', 'someday', 'ref'].map(k => `<button class="btn sm" data-act="xmove" data-id="${id}" data-l="${k}" style="--c:${GLIST[k].c}"><span class="dot" style="--c:${GLIST[k].c}"></span>${GLIST[k].t}</button>`).join('')}<button class="btn sm ghost danger" data-act="xdel" data-id="${id}">حذف</button></div>` : ''}
-      </div>
-      <span class="row-act">${g.list === 'next' && !g.done ? `<button class="icon" data-act="xtoday" data-id="${id}" title="أضفها إلى اليوم" aria-label="أضفها إلى اليوم">☀</button>` : ''}<button class="icon" data-act="xdel" data-id="${id}" title="حذف" aria-label="حذف">×</button></span></li>`; };
-  let body;
-  if(!items.length) body = `<div class="col-empty">${gtdTab === 'inbox' ? 'الوارد فارغ. اضغط «لصق من Claude»، أو اكتب فكرة أو رابطاً في الأعلى.' : 'لا شيء هنا.'}</div>`;
-  else if(gtdTab === 'next'){
-    const groups = {}; items.forEach(g => { const k = g.pid && byId(g.pid) ? g.pid : ''; (groups[k] = groups[k] || []).push(g); });
-    body = Object.keys(groups).sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1)).map(k => { const p = k ? byId(k) : null;
-      return `<h3 class="ggrp">${p ? `${kicon(p.kind)}${esc(p.name)}` : 'عام'} <span class="n">${groups[k].length}</span></h3><ul class="glist">${groups[k].map(row).join('')}</ul>`; }).join('');
-  } else body = `<ul class="glist">${items.map(row).join('')}</ul>`;
-  $('#view').innerHTML = `${rd === null || rd >= 7 ? `<div class="carry"><span>${rd === null ? 'لم تقم بمراجعة أسبوعية بعد.' : `آخر مراجعة أسبوعية كانت منذ ${daysTxt(rd)}.`}</span><button class="btn sm" data-act="greview">ابدأ المراجعة</button></div>` : ''}
-    <form class="qadd-top" data-form="gcap"><input class="inp" data-keep="gcap" name="t" placeholder="فكرة أو رابط سريع؟ اكتبه ثم Enter ليدخل إلى «الوارد»" aria-label="إضافة سريعة"><button class="btn">إضافة</button></form>
-    <div class="ktabs gtabs" role="tablist">${Object.entries(GLIST).map(([k, v]) => `<button role="tab" aria-selected="${gtdTab === k}" class="${gtdTab === k ? 'on' : ''}" data-act="gtab" data-k="${k}" style="--c:${v.c}"><span class="dot" style="--c:${v.c}"></span>${v.t} <span class="n">${cnt(k) || ''}</span></button>`).join('')}</div>
-    <p class="ktab-note">${GLIST[gtdTab].hint}</p>
-    ${body}
-    ${done.length ? `<details class="done-tasks gdone"><summary>المنجزة (${done.length})</summary><ul class="glist">${done.slice(0, 30).map(row).join('')}</ul></details>` : ''}
-    ${rd !== null && rd < 7 ? `<p class="mnote">آخر مراجعة أسبوعية: ${ago(lr)} · <button class="linkbtn" data-act="greview">راجع الآن</button></p>` : ''}`;
+        ${g.summary ? `<div class="gsum">${esc(g.summary)}</div>` : ''}
+        <div class="chips">${g.url ? `<span class="chip">${esc(hostOf(g.url))}</span>` : ''}<span class="chip">${ago(g.createdAt)}</span></div>
+        <div class="gsort"><button class="btn sm primary" data-act="xdo" data-id="${id}">نديرها</button>${g.list === 'inbox' ? `<button class="btn sm" data-act="xlater" data-id="${id}">من بعد</button>` : `<button class="btn sm" data-act="xback" data-id="${id}">رجّعها لجديد</button>`}<button class="btn sm ghost danger" data-act="xdel" data-id="${id}">حذف</button></div>
+      </div></li>`; };
+  $('#view').innerHTML = `<div class="gadd"><textarea class="inp" id="gIn" data-keep="gin" rows="2" dir="auto" placeholder="الصق رابطاً أو أكثر هنا، كل رابط في سطر"></textarea><button class="btn primary" data-act="gaddlinks">إضافة</button></div>
+    <div class="ktabs gtabs" role="tablist">${Object.entries(GLIST).map(([k, v]) => `<button role="tab" aria-selected="${gtdTab === k}" class="${gtdTab === k ? 'on' : ''}" data-act="gtab" data-k="${k}" style="--c:${k === 'inbox' ? 'var(--acc)' : 'var(--s-done)'}">${v.t} <span class="n">${cnt(k) || ''}</span></button>`).join('')}</div>
+    ${items.length ? `<ul class="glist">${items.map(row).join('')}</ul>` : `<div class="col-empty">${gtdTab === 'inbox' ? 'ما كاين حتى رابط جديد. الصق روابطك فوق.' : 'ما كاين والو هنا.'}</div>`}`;
 }
 
 /* ================= نظرة المنتور ================= */
@@ -784,23 +727,24 @@ function renderDrawer(force){
 
   const props = [];
   props.push(`<span>النوع</span>${O ? `<select class="inp" data-f="kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${p.kind === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>` : `<span>${KIND[p.kind].label}</span>`}`);
+  if(O) props.push(`<span>اللون</span><div class="swatches">${PAL[p.kind].map(c => `<button class="sw ${pcolor(p) === c ? 'on' : ''}" data-act="pcolor" data-id="${id}" data-c="${c}" style="--c:${c}" aria-label="اختر هذا اللون" aria-pressed="${pcolor(p) === c}"></button>`).join('')}</div>`);
   if(st !== 'idea'){
     props.push(`<span>متى ينتهي البناء؟</span>${O ? `<textarea class="inp" rows="1" data-f="doneDef" placeholder="نتيجة يمكن قياسها">${esc(p.doneDef)}</textarea>` : `<span>${esc(p.doneDef) || '—'}</span>`}`);
     if(st !== 'done') props.push(`<span>الموعد النهائي</span>${O ? `<input class="inp" type="date" data-f="deadline" value="${esc(p.deadline)}">` : `<span>${p.deadline ? fmt(p.deadline) : '—'}</span>`}`);
     if(st === 'running') props.push(`<span>ساعات المتابعة أسبوعياً</span>${O ? `<input class="inp" type="number" min="0" max="40" step="0.5" data-f="upkeepHours" value="${p.upkeepHours}">` : `<span>${p.upkeepHours || '—'}</span>`}`);
   }
 
-  const open = p.tasks.filter(t => !t.done), done = p.tasks.filter(t => t.done), pr = progress(p);
+  const open = p.tasks.filter(t => !t.done), done = p.tasks.filter(t => t.done);
   const inToday = new Set(getDay(dayStr()).items.map(i => i.tid).filter(Boolean));
   const taskRow = (t, i) => `<li class="${t.done ? 'done' : ''}">
       <input type="checkbox" data-toggle="${id}:${esc(t.id)}" ${t.done ? 'checked' : ''} ${O ? '' : 'disabled'} aria-label="${esc(t.text)}">
-      <span>${esc(t.text)}${!t.done && O && inToday.has(t.id) ? ' <em class="tag">في اليوم</em>' : ''}${t.done && t.doneAt ? ` <small class="muted">${fmtShort(t.doneAt)}</small>` : ''}</span>
+      <span>${esc(t.text)}${t.url ? ` <a class="tlink" href="${esc(t.url)}" target="_blank" rel="noopener noreferrer" title="فتح الرابط" aria-label="فتح الرابط">↗</a>` : ''}${!t.done && O && inToday.has(t.id) ? ' <em class="tag">في اليوم</em>' : ''}${t.done && t.doneAt ? ` <small class="muted">${fmtShort(t.doneAt)}</small>` : ''}</span>
       ${O ? `<span class="row-act">${t.done ? '' : `${inToday.has(t.id) ? '' : `<button class="icon" data-act="totoday" data-id="${id}" data-t="${esc(t.id)}" title="أضفها إلى اليوم" aria-label="أضفها إلى اليوم">☀</button>`}${i === 0 ? '' : `<button class="icon" data-act="up" data-id="${id}" data-t="${esc(t.id)}" title="انقلها إلى الأعلى" aria-label="انقلها إلى الأعلى">↑</button>`}`}<button class="icon" data-act="deltask" data-id="${id}" data-t="${esc(t.id)}" title="حذف" aria-label="حذف المهمة">×</button></span>` : ''}</li>`;
   const tasksSec = st === 'idea' ? '' : `<section class="dr-s">
-    <div class="sh"><h3>${st === 'running' ? 'مهام البناء' : 'المهام'}</h3><span class="n">${done.length} من ${p.tasks.length}</span></div>
-    ${p.tasks.length ? bar(pr) : ''}
+    <div class="sh"><h3>${st === 'running' ? 'مهام البناء' : 'المهام'}</h3><span class="n">أنجزت ${done.length} · باقي ${open.length}</span></div>
+    ${done.length ? `<div class="dr-act"><span class="muted">آخر 4 أسابيع</span>${actStrip(p)}</div>` : ''}
     ${O && st !== 'done' ? `<form class="addrow" data-form="task"><input class="inp" name="t" placeholder="+ أضف مهمة" aria-label="مهمة جديدة"></form>` : ''}
-    ${open.length ? `<ul class="checks tasks">${open.map(taskRow).join('')}</ul>` : `<p class="ok-line">${p.tasks.length ? 'كل المهام منجزة.' : 'لا مهام بعد.'}</p>`}
+    ${open.length ? `<ul class="checks tasks">${open.map(taskRow).join('')}</ul>` : `<p class="ok-line">${p.tasks.length ? 'ما بقات مهام. زيد الخطوة الجاية.' : 'لا مهام بعد.'}</p>`}
     ${done.length ? `<details class="done-tasks"><summary>المنجزة (${done.length})</summary><ul class="checks tasks">${done.slice().reverse().map(taskRow).join('')}</ul></details>` : ''}
   </section>`;
 
@@ -819,8 +763,8 @@ function renderDrawer(force){
     <div class="prio-grid">${Object.entries(C).map(([k, c]) => `<label><span>${c.label}</span><select class="inp" data-f="${k}">${[5,4,3,2,1].map(n => `<option value="${n}" ${p[k] === n ? 'selected' : ''}>${c.opts[n]}</option>`).join('')}</select></label>`).join('')}</div>
     <p class="muted est">الوقت التقديري ${estText(p)}</p></details>` : '';
 
-  $('#drawer').className = 'drawer open k-' + p.kind;
-  $('#drawer').innerHTML = `<header class="dr-h"><span class="dot" style="--c:${STATUS[st].c}"></span>
+  $('#drawer').className = 'drawer open k-' + p.kind; $('#drawer').style.setProperty('--k', pcolor(p));
+  $('#drawer').innerHTML = `<header class="dr-h">${pav(p)}
       <input class="dr-title" data-f="name" value="${esc(p.name)}" ${O ? '' : 'disabled'} aria-label="اسم المشروع">
       <button class="icon" data-act="close-drawer" title="إغلاق" aria-label="إغلاق">×</button></header>
     <div class="dr-body">
@@ -910,7 +854,7 @@ function openAccount(){
     <div class="mb">${isOwner() ? '<button class="btn" data-act="new">+ فكرة أو مشروع</button><button class="btn" data-act="settings">الإعدادات</button>' : ''}<button class="btn" data-act="logout">خروج</button><button class="btn ghost" data-act="close-modal">إغلاق</button></div>`);
 }
 function exportJSON(){
-  const blob = new Blob([JSON.stringify({projects:S.projects, habits:S.habits, money:{months:Object.values(S.money.months), goals:S.money.goals}, gtd:S.gtd, meta:S.meta}, null, 2)], {type:'application/json'});
+  const blob = new Blob([JSON.stringify({projects:S.projects, habits:S.habits, money:{months:Object.values(S.money.months), goals:S.money.goals, capital:S.money.capital}, gtd:S.gtd, meta:S.meta}, null, 2)], {type:'application/json'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `mashari3-backup-${dayStr()}.json`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toast('تم تنزيل النسخة الاحتياطية');
@@ -930,6 +874,7 @@ $('#importFile').addEventListener('change', e => {
       if(d.money && typeof d.money === 'object'){
         (Array.isArray(d.money.months) ? d.money.months : []).map(normMonth).forEach(m => { S.money.months[m.month] = m; store.save('money', plain(m)).catch(failSave); });
         if(Array.isArray(d.money.goals)){ S.money.goals = d.money.goals.map(normGoal); saveGoals(); }
+        if(d.money.capital && typeof d.money.capital === 'object'){ S.money.capital = d.money.capital; store.save('money', plain({id:'capital', items:S.money.capital})).catch(failSave); }
       }
       render(); toast(`تم استيراد ${arr.length} مشروع`);
     }catch(err){ toast('هذا الملف ليس ملف مشاريع صالحاً'); }
@@ -980,14 +925,14 @@ document.addEventListener('click', async e => {
       case 'medit': if(isOwner()) openLineEdit(b.dataset.t, b.dataset.id); break;
       case 'mdel': { if(!isOwner()) break; const m = getMonth(moneyMonth || monthKey()), r = listRef(m, b.dataset.t); r.set(r.get().filter(l => l.id !== b.dataset.id)); saveMonth(m); break; }
       case 'gtab': gtdTab = b.dataset.k; lsSet('mashari3-gtdtab', gtdTab); render(); break;
-      case 'gpaste': if(isOwner()) openPaste(); break;
-      case 'gprompt': copyText(claudePrompt(), 'نُسخت التعليمات. الصقها في أول محادثة جديدة مع Claude، ثم أرسل روابطك.'); break;
-      case 'greview': if(isOwner()) openReview(); break;
-      case 'xedit': { const g = S.gtd.find(x => x.id === b.dataset.id); if(g && isOwner()) openGtdEdit(g); break; }
-      case 'xmove': { const g = S.gtd.find(x => x.id === b.dataset.id); if(g && isOwner()){ g.list = b.dataset.l; saveGtd(g); toast(`نُقلت إلى «${GLIST[g.list].t}»`); } break; }
+      case 'gaddlinks': { if(!isOwner()) break; const ta = $('#gIn'), items = parsePaste(ta ? ta.value : ''); if(!items.length){ toast('الصق رابطاً أولاً'); break; }
+        items.forEach(g => { S.gtd.push(g); store.save('gtd', plain(g)).catch(failSave); }); ta.value = ''; gtdTab = 'inbox'; render(); toast(items.length === 1 ? 'أُضيف الرابط' : `أُضيفت ${items.length} روابط`); break; }
+      case 'xdo': { const g = S.gtd.find(x => x.id === b.dataset.id); if(g && isOwner()) openDo(g); break; }
+      case 'xlater': { const g = S.gtd.find(x => x.id === b.dataset.id); if(g && isOwner()){ g.list = 'later'; saveGtd(g); } break; }
+      case 'xback': { const g = S.gtd.find(x => x.id === b.dataset.id); if(g && isOwner()){ g.list = 'inbox'; saveGtd(g); } break; }
       case 'xdel': { const g = S.gtd.find(x => x.id === b.dataset.id); if(g && isOwner()) removeGtd(g); break; }
-      case 'xtoday': { const g = S.gtd.find(x => x.id === b.dataset.id); if(!g || !isOwner()) break;
-        if(getDay(dayStr()).items.some(i => i.gid === g.id)){ toast('موجودة في اليوم'); break; } addTodayItem({text:g.title, gid:g.id}); toast('أُضيفت إلى اليوم'); break; }
+      case 'pcolor': { const p = byId(b.dataset.id); if(p && isOwner()){ p.color = b.dataset.c; persist(p, false); renderDrawer(true); } break; }
+      case 'pcap': { const p = byId(b.dataset.id); if(p && isOwner()) openCapital(p); break; }
       case 'mtab': moneyTab = b.dataset.k; lsSet('mashari3-moneytab', moneyTab); render(); break;
       case 'gadd': { const g = S.money.goals.find(x => x.id === b.dataset.id); if(g && isOwner()) openGoalDeposit(g); break; }
       case 'gedit': { const g = S.money.goals.find(x => x.id === b.dataset.id); if(g && isOwner()) openGoalEdit(g); break; }
@@ -1033,7 +978,6 @@ document.addEventListener('submit', e => {
   if(!text) return;
   if(form === 'idea'){ input.value = ''; const p = norm({id:uid(), name:text, kind:ideaTab, status:'idea'}); S.projects.push(p); persist(p); toast('أُضيفت. افتحها لتكمل الأولوية.'); return; }
   if(form === 'today'){ input.value = ''; addTodayItem({text}); return; }
-  if(form === 'gcap'){ input.value = ''; const u = (text.match(/https?:\/\/\S+/) || [''])[0], t = text.replace(u, '').trim(); saveGtd(normGtd({title:t || hostOf(u) || u, url:u, list:'inbox'})); gtdTab = 'inbox'; render(); return; }
   if(form === 'mline'){
     const t = f.dataset.t, a = +f.a.value;
     if(!(a > 0)){ toast('اكتب المبلغ'); f.a.focus(); return; }
